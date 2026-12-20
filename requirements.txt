@@ -7,3 +7,4 @@ requests
 Flask-Login
 gunicorn
 cryptography>=43
+psutil>=6.0

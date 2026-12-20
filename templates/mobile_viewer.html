@@ -120,7 +120,7 @@
         <div class="flex-1 w-full h-full relative flex items-center justify-center overflow-hidden">
             <template x-if="activeCamera">
                 <img :src="'/video_feed/' + activeCamera.id" 
-                     class="w-full h-full object-contain pointer-events-none" 
+                     class="w-full h-full object-fill pointer-events-none"
                      :alt="activeCamera.name">
             </template>
             <template x-if="!activeCamera">
@@ -208,7 +208,7 @@
             <div class="w-full bg-black aspect-video relative flex items-center justify-center shadow-md">
                 <template x-if="activeCamera">
                     <img :src="'/video_feed/' + activeCamera.id" 
-                         class="w-full h-full object-contain pointer-events-none" 
+                         class="w-full h-full object-fill pointer-events-none"
                          :alt="activeCamera.name">
                 </template>
                 <template x-if="!activeCamera">
@@ -521,7 +521,7 @@
         <div class="flex-1 grid gap-1 bg-[#05070D] p-1 overflow-hidden" :class="gridSize === 4 ? 'grid-cols-2 grid-rows-2' : 'grid-cols-1 grid-rows-1'">
             <template x-for="(cam, idx) in allCameras.slice(0, gridSize)" :key="cam.id">
                 <div class="relative bg-slate-900 flex items-center justify-center overflow-hidden border border-slate-800" @click="openSinglePlayer(cam)">
-                    <img :src="'/video_feed/' + cam.id" class="w-full h-full object-contain pointer-events-none">
+                    <img :src="'/video_feed/' + cam.id" class="w-full h-full object-fill pointer-events-none">
                     <div class="absolute top-1 left-2 text-[10px] text-white font-bold drop-shadow truncate" x-text="cam.name"></div>
                 </div>
             </template>

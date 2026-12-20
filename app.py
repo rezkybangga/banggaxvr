@@ -564,6 +564,27 @@ from engine.storage_scanner import (
     format_bytes
 )
 
+@app.get('/resource-nuvra')
+@login_required
+def resource_nuvra():
+    if current_user.role != 'admin':
+        return 'Forbidden', 403
+    return render_template('resource_nuvra.html')
+
+
+@app.get('/api/resource-nuvra')
+@login_required
+def resource_nuvra_data():
+    if current_user.role != 'admin':
+        return 'Forbidden', 403
+    from engine.resources import monitor
+    data = monitor.sample(engine_manager)
+    ids = [row['camera'] for row in data['processes']]
+    names = dict(db.session.query(Camera.id, Camera.name).filter(Camera.id.in_(ids)).all()) if ids else {}
+    rows = [dict(row, name=names.get(row['camera'], 'Kamera')) for row in data['processes']]
+    return jsonify({**data, 'processes': rows})
+
+
 @app.route('/storage-settings', methods=['GET', 'POST'])
 def storage_settings():
     if request.method == 'POST':

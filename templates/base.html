@@ -73,14 +73,14 @@
     <!-- Alpine.js -->
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 
-    <link rel="stylesheet" href="/static/{{ 'viewer' if viewer else 'admin' }}.css?v=1">
+    <link rel="stylesheet" href="/static/{{ 'viewer' if viewer else 'admin' }}.css?v=2">
 </head>
 <body class="antialiased {{ 'min-h-screen flex' if viewer else 'admin' }}">
     {% if not viewer %}
     {% set sections = [
         ('Monitoring', [('/', 'layout-dashboard', 'Dashboard'), ('/cctv-viewer','monitor-play','CCTV Multi-Viewer'), ('/mobile','smartphone','Mobile Hub')]),
         ('Perangkat', [('/cameras','camera','Kamera & NVR'), ('/cloud-integration','cloud','Integrasi Cloud'), ('/camera-groups','folder-tree','Grup Kamera'), ('/floor-plans','map','Denah Lokasi'), ('/incident-logs','shield-alert','Log Insiden')]),
-        ('Sistem & Rekaman', [('/playback','circle-play','Pemutaran Video'), ('/storage-settings','hard-drive','Penyimpanan'), ('/users','users','Manajemen User')])
+        ('Sistem & Rekaman', ([('/resource-nuvra','cpu','Resource Nuvra')] if current_user.role == 'admin' else []) + [('/playback','circle-play','Pemutaran Video'), ('/storage-settings','hard-drive','Penyimpanan'), ('/users','users','Manajemen User')])
     ] %}
     <aside id="sidebar">
         <div class="brandbar">

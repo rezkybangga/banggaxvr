@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block header %}Resource Nuvra{% endblock %}
+{% block actions %}
+<div class="nr-sync" role="status" id="nr-sync">Mengambil sampel…</div>
+{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/resources.css">
+<div class="overview nr">
+    <section class="metrics">
+        {% for key,label,icon in [('cpu','CPU server','cpu'),('ffmpeg','CPU FFmpeg','film'),('ram','Memori server','memory-stick')] %}
+        <article class="panel nr-card {{ key }}">
+            <div class="nr-row"><h2>{{ label }}</h2><i data-lucide="{{ icon }}"></i></div>
+            <div class="nr-value"><strong id="{{ key }}">—</strong>{% if key == 'cpu' %}<span id="level" class="nr-level"></span>{% endif %}</div>
+            <div class="nr-track"><div id="{{ key }}-bar"></div></div>
+            <p id="{{ key }}-detail">Menunggu data</p>
+        </article>
+        {% endfor %}
+    </section>
+    <div class="nr-panels">
+        <section class="panel">
+            <div class="nr-row"><h2>Riwayat CPU</h2><span>60 detik terakhir</span></div>
+            <div class="nr-legend"><span>Server</span><span>FFmpeg BanggaXVR</span></div>
+            <canvas id="trend" role="img" aria-label="Grafik persentase CPU server dan FFmpeg"></canvas>
+        </section>
+        <section class="panel">
+            <div class="nr-row"><h2>Beban per core</h2><span id="core-count"></span></div>
+            <div id="cores"></div>
+            <div class="nr-scale"><span>Normal &lt;50%</span><span>Standar 50–&lt;80%</span><span>Tinggi ≥80%</span></div>
+        </section>
+    </div>
+    <section class="panel">
+        <div class="nr-row"><h2>Proses FFmpeg</h2><span id="process-count"></span></div>
+        <p>Persentase tiap kanal dihitung dari kapasitas seluruh CPU server. Hanya proses milik BanggaXVR yang ditampilkan.</p>
+        <div class="nr-scroll"><table>
+            <thead><tr><th>Kamera</th><th>PID</th><th>Penggunaan CPU</th></tr></thead>
+            <tbody id="processes"></tbody>
+        </table></div>
+        <p id="empty" hidden>Tidak ada proses FFmpeg aktif.</p>
+    </section>
+</div>
+<script defer src="/static/resources.js"></script>
+{% endblock %}

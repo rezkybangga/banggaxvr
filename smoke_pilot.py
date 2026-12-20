@@ -202,3 +202,24 @@ with patch("engine.recorder.subprocess.Popen") as launch, patch("engine.recorder
     launch.return_value.terminate.assert_called_once()
     assert key not in engine_manager.ffmpeg_procs
 print("On-demand stream check passed")
+
+from engine.resources import ResourceMonitor, level
+assert [level(n) for n in (49.9, 50, 79.9, 80)] == ['Normal', 'Standar', 'Standar', 'Tinggi']
+assert app.test_client().get('/api/resource-nuvra', base_url=base).status_code == 302
+assert client.get('/resource-nuvra', base_url=base).status_code == 200
+result = client.get('/api/resource-nuvra', base_url=base)
+assert result.cache_control.no_store and result.get_json()['cores']
+with app.app_context():
+    User.query.one().role = 'user'
+    db.session.commit()
+for path in ['/resource-nuvra', '/api/resource-nuvra']:
+    assert client.get(path, base_url=base).status_code in (302, 403)
+monitor = ResourceMonitor()
+engine = SimpleNamespace(ffmpeg_procs={1: SimpleNamespace(pid=42, poll=lambda: None)})
+with patch('engine.resources.psutil.Process') as process, patch('engine.resources.time.monotonic', side_effect=[1, 3]), patch('engine.resources.cpu_ticks', side_effect=[[(1,0),(1,0)], [(3,1),(3,2)]]):
+    process.return_value.cpu_times.side_effect = [SimpleNamespace(user=i, system=0) for i in (2,3)]
+    assert monitor.sample(engine)['cpu'] is None
+    sample = monitor.sample(engine)
+    assert sample['cpu'] == 75 and sample['cores'] == [50, 100]
+    assert sample['ffmpeg'] == 25 and sample['processes'][0]['cpu'] == 25
+print("Resource Nuvra check passed")

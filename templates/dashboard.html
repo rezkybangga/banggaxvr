@@ -1,52 +1,58 @@
 {% extends "base.html" %}
-{% block header %}Dashboard{% endblock %}
+{% block header %}Command Center UNEJ{% endblock %}
 {% block actions %}
 <div class="actions">
-    <a href="/cameras"><i data-lucide="plus"></i> Kamera & NVR</a>
-    <a href="/cctv-viewer"><i data-lucide="monitor-play"></i> Buka CCTV</a>
+    <a href="/cameras"><i data-lucide="plus"></i>Kamera &amp; NVR</a>
+    <a href="/cctv-viewer"><i data-lucide="monitor-play"></i>Buka Viewer</a>
 </div>
 {% endblock %}
 {% block content %}
-<div class="overview">
-    <div class="metrics">
-        {% for label, value, icon, href, tone in [
-            ('Total kamera', cameras|length, 'camera', '/cameras', 'blue'),
-            ('Kamera live', '–' if cameras else 0, 'video', '/cctv-viewer', 'green'),
-            ('Grup kamera', groups|length, 'folder-open', '/camera-groups', 'orange')] %}
-        <a class="panel metric {{ tone }}" href="{{ href }}">
-            <div><h2>{{ label }}</h2><strong {% if loop.index == 2 %}id="live-count"{% endif %}>{{ value }}</strong></div>
-            <span><i data-lucide="{{ icon }}"></i></span>
-        </a>
-        {% endfor %}
+<link href="/static/center.css" rel="stylesheet">
+<div id="center">
+    <div class="cc-meta"><span>Universitas Jember &nbsp; / &nbsp; Pemantauan CCTV</span><span id="fresh" role="status">Mengambil data…</span></div>
+    <div class="cc-stats">
+    {% for label,key,value,icon in [('Total kamera','total',cameras|length,'cctv'),('Live','live','—','radio'),('Siaga','idle','—','pause-circle'),('Gangguan','fault','—','triangle-alert'),('NVR / DVR','nvr',nvr_count,'server')] %}
+        <button class="panel cc-stat {{ key }}" data-filter="{{ key }}" title="{{ 'Kelola perangkat' if key=='nvr' else 'Lihat daftar kamera' }}">
+            <span>{{ label }}<strong id="n-{{ key }}">{{ value }}</strong></span><i data-lucide="{{ icon }}"></i>
+        </button>
+    {% endfor %}
     </div>
-    <div>
+    <div class="cc-columns">
         <section class="panel">
-            <div class="panel-title"><h2>Status kamera</h2><small id="updated">{{ 'Memuat…' if cameras else 'Belum ada kamera' }}</small></div>
-            {% for key, label in [('live','Live'), ('idle','Siaga'), ('pending','Menghubungkan'), ('off','Terhenti / error')] %}
-            <div class="bar-row {{ key }}">
-                <span>{{ label }}</span><div><b id="{{ key }}"></b></div><output>{{ '–' if cameras else 0 }}</output>
-            </div>
+            <div class="panel-title"><h2>Aktivitas kamera</h2><small>5 menit terakhir</small></div>
+            <div class="cc-key"><span class="live">Live</span><span class="fault">Gangguan</span><span id="pending"></span></div>
+            <canvas id="history-chart" height="165" role="img" aria-label="Jumlah kanal live dan gangguan selama halaman ini terbuka"></canvas>
+        </section>
+        <section class="panel">
+            <div class="panel-title"><h2>Resource Nuvra</h2><a href="/resource-nuvra">Detail <i data-lucide="arrow-up-right"></i></a></div>
+            {% for key,label in [('cpu','CPU server'),('ffmpeg','CPU FFmpeg'),('ram','Memori')] %}
+            <div class="cc-load"><div>{{ label }}<b id="{{ key }}">—</b></div><div class="cc-track"><i id="{{ key }}-bar"></i></div></div>
             {% endfor %}
+            <p id="transport">Menunggu sampel server</p>
         </section>
     </div>
-    <section class="panel">
-        <div class="panel-title"><h2>Daftar kamera</h2><a href="/cameras">Kelola kamera <i data-lucide="arrow-right"></i></a></div>
-        {% if cameras %}
-        <div class="camera-list">
-            <table>
-                <thead><tr><th>Nama kamera</th><th>Grup</th><th>Status</th></tr></thead>
-                <tbody>
-                {% for camera in cameras %}
-                <tr><td><i data-lucide="cctv"></i>{{ camera.name }}</td><td>{{ groups.get(camera.group_id, 'Tanpa grup') }}</td>
-                    <td><span class="state" data-camera="{{ camera.id }}">–</span></td></tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% else %}
-        <p class="empty">Belum ada kamera. <a href="/cameras">Tambahkan kamera pertama</a></p>
-        {% endif %}
-    </section>
+    <div class="cc-columns cc-bottom">
+        <section class="panel">
+            <div class="panel-title"><h2>Fakultas &amp; grup</h2><small>Live / total</small></div>
+            <div id="group-list"></div>
+            <p>Siaga berarti belum ada tayangan aktif. Status koneksi fisik kamera belum diuji.</p>
+        </section>
+        <section class="panel" id="catalog">
+            <div class="panel-title"><h2>Daftar kamera</h2><button id="reset">Semua kamera</button></div>
+            <div class="cc-tools">
+                <input type="search" id="query" placeholder="Cari kamera atau grup…" aria-label="Cari kamera">
+                <select id="filter" aria-label="Status kamera">
+                    <option value="total">Semua status</option><option value="live">Live</option>
+                    <option value="idle">Siaga</option><option value="pending">Menghubungkan</option>
+                    <option value="fault">Gangguan</option>
+                </select>
+            </div>
+            <div id="chosen"></div>
+            <div class="camera-list"><table><thead><tr><th>Kamera</th><th>Grup</th><th>Status</th></tr></thead><tbody id="channels"></tbody></table></div>
+            <div class="cc-pager"><span id="range"></span><button id="prev">Kembali</button><button id="next">Berikutnya</button></div>
+        </section>
+    </div>
 </div>
-{% if cameras %}<script src="/static/dashboard.js?v=2" defer></script>{% endif %}
+<script id="inventory" type="application/json">{{ inventory|tojson }}</script>
+<script defer src="/static/dashboard.js?v=3"></script>
 {% endblock %}

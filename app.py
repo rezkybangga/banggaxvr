@@ -53,6 +53,8 @@ def load_user(user_id):
     return User.query.get(int(user_id))
 
 engine_manager = EngineManager(app, db)
+from engine.streaming import install as install_streaming
+relay = install_streaming(app, engine_manager)
 
 
 
@@ -148,7 +150,7 @@ def check_operator_access():
     if current_user.role not in ('admin', 'user'):
         return 'Forbidden', 403
     if current_user.role == 'user':
-        allowed = {'viewer_frames', 'cctv_viewer', 'video_feed', 'api_camera_snapshot',
+        allowed = {'rtc_offer', 'rtc_close', 'viewer_frames', 'cctv_viewer', 'video_feed', 'api_camera_snapshot',
                    'get_camera_status', 'logout', 'static', 'manifest', 'service_worker'}
         if request.endpoint not in allowed:
             return redirect(url_for('cctv_viewer'))
@@ -169,7 +171,11 @@ def service_worker():
 def dashboard():
     cameras = Camera.query.with_entities(Camera.id, Camera.name, Camera.group_id).order_by(Camera.id).all()
     groups = dict(CameraGroup.query.with_entities(CameraGroup.id, CameraGroup.name).all())
-    return render_template('dashboard.html', cameras=cameras, groups=groups)
+    serials = db.session.query(Camera.serial_number).filter(Camera.cloud_brand.like('% NVR'),
+                                                           Camera.cloud_brand != 'SPC NVR')
+    nvr_count = SpcRecorder.query.count() + len({sn.rsplit('-CH', 1)[0] for sn, in serials if sn})
+    inventory = [dict(id=c.id, name=c.name, group=groups.get(c.group_id, 'Tanpa grup')) for c in cameras]
+    return render_template('dashboard.html', cameras=cameras, inventory=inventory, nvr_count=nvr_count)
 
 
 @app.route('/cctv-viewer')
@@ -180,7 +186,7 @@ def cctv_viewer():
     recorder_id = request.args.get('spc_id', type=int)
     recorder_ids = dict(db.session.query(SpcChannel.camera_id, SpcChannel.recorder_id).all())
     return render_template('cctv_viewer.html', cameras=cameras, groups=groups, active_cam_id=active_cam_id,
-                           recorder_id=recorder_id, recorder_ids=recorder_ids)
+                           recorder_id=recorder_id, recorder_ids=recorder_ids, rtc_enabled=bool(relay.host))
 
 @app.route('/camera-groups', methods=['GET', 'POST'])
 def camera_groups():
@@ -293,6 +299,7 @@ def add_camera():
 @app.route('/api/camera/delete/<int:id>', methods=['POST'])
 def delete_camera(id):
     cam = Camera.query.get_or_404(id)
+    relay.forget(cam.id)
     engine_manager.stop_camera(cam.id)
     link = db.session.get(SpcChannel, id)
     if link:
@@ -319,16 +326,30 @@ def edit_camera(id):
     cam.group_id = request.form.get('group_id') or None
     cam.is_recording = 'is_recording' in request.form
     db.session.commit()
+    relay.forget(cam.id)
     engine_manager.restart_camera(cam.id)
     return redirect(url_for('cameras'))
 
 @app.route('/api/cameras/status')
 @app.route('/api/camera_statuses')
 def get_camera_status():
+    rtc = relay.active()
+
+    def status(id):
+        state = engine_manager.get_status(id)
+        return 'Live' if id in rtc and not state.startswith('Live') else state
+
+    if request.args.get('center') == '1' and current_user.role == 'admin':
+        from engine.resources import monitor
+        resources = monitor.sample(engine_manager)
+        return jsonify(statuses={id: status(id) for id, in db.session.query(Camera.id)},
+                       rtc=sorted(rtc), media=bool(relay.host),
+                       cpu=resources['cpu'], ram=resources['ram'], ffmpeg=resources['ffmpeg'],
+                       processes=len(resources['processes']))
     if request.args.get('devices') == '1':
         from engine.spc import connection_states
         return jsonify(recorders=connection_states(),
-                       statuses={id: engine_manager.get_status(id) for id, in db.session.query(Camera.id)})
+                       statuses={id: status(id) for id, in db.session.query(Camera.id)})
     if request.args.get('viewer') == '1':
         # A slow JPEG response must not expire a visible channel's idle timer.
         watching = request.args.get('watch', '').split(',')
@@ -343,8 +364,8 @@ def get_camera_status():
             cameras=[dict(id=id, name=name, groupId=group, recorderId=recorder)
                      for id, name, group, recorder in rows],
             groups=[dict(id=g.id, name=g.name) for g in CameraGroup.query.all()],
-            statuses={id: engine_manager.get_status(id) for id, *_ in rows})
-    return jsonify({id: engine_manager.get_status(id) for id, in db.session.query(Camera.id)})
+            statuses={id: status(id) for id, *_ in rows})
+    return jsonify({id: status(id) for id, in db.session.query(Camera.id)})
 
 @app.route('/api/discover-cameras')
 def discover_cameras():

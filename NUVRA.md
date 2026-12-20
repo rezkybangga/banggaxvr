@@ -1,5 +1,29 @@
 # Uji coba BanggaXVR pada host bersama
 
+## Command Center UNEJ dan MediaMTX pada situs Python Nuvra
+
+Untuk instalasi Nuvra yang sudah berjalan, gunakan akun situs cctv. Tutup Viewer sebelum memuat ulang Gunicorn. Skrip menguji aplikasi dengan database sementara kemudian memeriksa layanan lokal. Opsi media ditujukan untuk instalasi langsung di Linux dengan Python 3.12 dan satu worker Gunicorn berulir. Docker Compose tetap memakai pratinjau JPEG.
+
+```sh
+cd /home/cctv/htdocs/banggaxvr
+git pull --ff-only origin deploy/nuvra
+bash scripts/update-nuvra.sh --media
+```
+
+Installer membaca IPv4 privat tujuan SSH. Jika masuk melalui perantara atau alamat tidak sesuai, jalankan `bash scripts/update-nuvra.sh --media --ip IP_LAN_SERVER` dengan alamat antarmuka Nuvra yang bisa dicapai browser. Gunakan alamat server, bukan NVR. Installer mengambil MediaMTX v1.22.1 dari rilis resmi GitHub, memeriksa SHA-256, menguji proses dan menyimpan biner beserta pilihan IP di instance. Jangan unggah direktori instance. Untuk kembali ke JPEG, gunakan `bash scripts/update-nuvra.sh --jpeg`. Perintah tanpa opsi mempertahankan pengaturan media.
+
+Gunakan HTTPS untuk Viewer. Jalur sinyal WebRTC memakai rute Flask yang memerlukan login. API, WHEP internal dan RTSP lokal masing-masing memakai loopback TCP 19897, 19889 dan 18554. Jangan publikasikan port ini. ICE menggunakan UDP 18189 pada alamat LAN yang dipilih. Koordinasikan akses dari jaringan kampus yang berwenang dengan UPATIK. Tunnel HTTP saja belum menyediakan jalur ICE. Akses dari luar LAN perlu rute privat seperti VPN atau penyiapan TURN terpisah. Versi ini tidak menyertakan TURN.
+
+MediaMTX dimulai saat diperlukan. Untuk pengujian awal, buka dua kanal H.264 tanpa B-frame, periksa RTC SUB, lalu perbesar satu kanal dan periksa RTC MAIN. Tanpa substream berbeda, Viewer memakai sumber utama. Pembaca kanal dan profil yang sama berbagi satu tarikan RTSP. Profil dilepas sekitar 12 detik setelah pembaca terakhir selesai. Menutup kamera, menjeda, atau menyembunyikan tab menghentikan permintaan video. Bila codec atau ICE gagal, Viewer memakai JPEG dari FFmpeg sambil mencoba kembali WebRTC. Mode JPEG tetap memakai profil hemat, termasuk saat diperbesar.
+
+WebRTC meneruskan video yang kompatibel tanpa enkode ulang. Dekode GPU hanya berlaku untuk jalur FFmpeg. Linux mencoba akselerasi otomatis bila akun situs mempunyai akses baca dan tulis ke renderD128 atau nvidia0. Bila gagal menghasilkan gambar, proses mencoba CPU. Variabel lingkungan proses XVR_HWACCEL menerima auto, cuda, vaapi, qsv atau none. Uji pada perangkat sebenarnya sebelum menaikkan jumlah kanal.
+
+Dashboard membaca status setiap lima detik. Grafik menyimpan sampel selama lima menit di tab yang terbuka. Live mengacu pada aliran data aktif, Siaga pada kanal tanpa tayangan aktif, Gangguan pada kesalahan atau penyambungan ulang. Ini tidak menguji kondisi fisik kamera yang belum dibuka. Jumlah NVR/DVR mencakup perekam SPC serta nomor seri unik perekam lain berdasarkan kanal terdaftar. Muat ulang setelah perubahan inventaris.
+
+Referensi [rilis MediaMTX](https://github.com/bluenviron/mediamtx/releases/tag/v1.22.1), [konfigurasi](https://mediamtx.org/docs/references/configuration-file) dan [konektivitas WebRTC](https://mediamtx.org/docs/features/webrtc-specific-features).
+
+## Instalasi Docker alternatif
+
 Cabang ini ditujukan untuk uji terbatas di Linux dengan Docker Compose. Mulai dengan satu NVR resmi dan empat kanal. Rekaman tetap di NVR. Gunakan database baru dan jangan memasang volume milik layanan lain. Cabang ini memakai SQLite, hash kata sandi, dan login lokal. Skema dan kredensial versi lama tidak dimigrasikan. Login Google, penelusuran NAS, dan perpindahan otomatis ke alamat kamera lain dinonaktifkan.
 
 ## Instalasi di host yang ditunjuk

@@ -415,6 +415,13 @@ class EngineManager:
         jpg_path = os.path.join(TEMP_DIR, f'cam_{camera_id}.jpg')
         
         retry = 1
+        hw = os.getenv('XVR_HWACCEL', 'auto')
+        if hw not in ('auto', 'cuda', 'vaapi', 'qsv', 'd3d11va'):
+            hw = None
+        if hw == 'auto' and os.name != 'nt' and not any(os.access(path, os.R_OK | os.W_OK)
+                for path in ('/dev/dri/renderD128', '/dev/nvidia0')):
+            hw = None
+        use_relay = True
         while not stop_event.is_set():
             # Query fresh camera config
             with self.app.app_context():
@@ -454,6 +461,10 @@ class EngineManager:
             else:
                 target_url = sub_stream_url if sub_stream_url else stream_url
 
+            if not is_recording and use_relay and getattr(self, 'relay', None):
+                profile = 'main' if target_url == stream_url else 'sub'
+                target_url = self.relay.rtsp(camera_id, profile, target_url)
+
             if not os.path.isfile(ffmpeg_bin) or not os.access(ffmpeg_bin, os.X_OK):
                 self.statuses[camera_id] = "Error"
                 return
@@ -466,6 +477,7 @@ class EngineManager:
                 '-rtsp_transport', 'tcp',
                 '-timeout', '12000000',
                 '-fflags', '+discardcorrupt',
+                *(['-hwaccel', hw] if hw else []),
                 '-threads', '1', '-filter_threads', '1',
                 '-i', target_url
             ]
@@ -484,6 +496,7 @@ class EngineManager:
             ])
             
             proc = None
+            got_video = False
             try:
                 proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 self.ffmpeg_procs[camera_id] = proc
@@ -493,6 +506,7 @@ class EngineManager:
                         break
                     if self.get_status(camera_id).startswith("Live"):
                         last_frame = time.monotonic()
+                        got_video = True
                         retry = 1
                     elif not is_recording and time.monotonic() - last_frame > 20:
                         self.app.logger.warning("Camera %s: no fresh preview, restarting", camera_id)
@@ -516,6 +530,11 @@ class EngineManager:
                 return
             if not is_recording and self._idle(camera_id):
                 continue
+            if not got_video:
+                if hw:
+                    hw = None
+                else:
+                    use_relay = False
             self.statuses[camera_id] = "Reconnecting..."
             stop_event.wait(retry)
             retry = min(15, retry * 2)

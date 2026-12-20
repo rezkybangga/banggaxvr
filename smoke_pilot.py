@@ -280,3 +280,39 @@ with patch('engine.resources.psutil.Process') as process, patch('engine.resource
     assert sample['cpu'] == 75 and sample['cores'] == [50, 100]
     assert sample['ffmpeg'] == 25 and sample['processes'][0]['cpu'] == 25
 print("Resource Nuvra check passed")
+
+# The operator can negotiate existing camera IDs but cannot set a source URL.
+from app import relay
+from engine.streaming import source_for
+sample = SimpleNamespace(stream_url='rtsp://example.invalid/main/x', sub_stream_url=None)
+assert source_for(sample, 'sub') == ('sub', 'rtsp://example.invalid/sub/x')
+assert source_for(sample, 'main') == ('main', sample.stream_url)
+endpoint = f'/api/rtc/{key}/sub'
+offer = dict(base_url=base, data=b'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n', content_type='application/sdp')
+assert app.test_client().post(endpoint, **offer).status_code == 302
+with patch.object(relay, 'host', '127.0.0.1'), patch.object(relay, 'path', return_value='cam1_main'), patch.object(relay, 'call') as call:
+    call.return_value = SimpleNamespace(status_code=201, content=b'v=0', text='v=0',
+                                        headers={'Location':'/cam1_main/whep/example-session'})
+    assert client.post(endpoint, base_url=base, data={'source':'custom'}).status_code == 400
+    assert client.post('/api/rtc/999999/main', **offer).status_code == 404
+    result = client.post(endpoint, **offer)
+    assert result.status_code == 200 and b'rtsp://' not in result.data
+    token = result.get_json()['session']
+    assert client.post('/api/rtc/close', base_url=base, data='invalid').status_code == 400
+    assert client.post('/api/rtc/close', base_url=base, data=token).status_code == 204
+    assert call.call_args.args == ('DELETE','cam1_main/whep/example-session')
+with patch.object(relay,'_start'), patch.object(relay,'call') as call:
+    for _ in range(2):
+        relay.path(77,'main',sample.stream_url)
+    assert call.call_count == 1 and call.call_args.kwargs['json']['sourceOnDemand']
+    relay.forget(77)
+with app.app_context():
+    User.query.one().role = 'admin'
+    db.session.commit()
+with patch.object(relay, 'active', return_value={key}):
+    center = client.get('/api/camera_statuses?center=1', base_url=base).get_json()
+    assert center['statuses'][str(key)].startswith('Live')
+    assert center['rtc'] == [key]
+    page = client.get('/', base_url=base)
+    assert b'Command Center UNEJ' in page.data and b'rtsp://' not in page.data
+print('WebRTC and Command Center check passed')

@@ -186,3 +186,10 @@ body {margin:0;overflow:hidden;background:#f5f7fb}
 .stream .status.delayed {display:flex;background:#452607ed;color:#ffe1a5;max-width:calc(100% - 12px);font-size:11px;line-height:1.2;left:6px;bottom:6px}
 .stream .status.delayed::before {background:#ffbc49}
 .stream img.held {opacity:.68}
+
+.stream video {position:absolute;inset:0;width:100%;height:100%;object-fit:fill;opacity:0;pointer-events:none}
+.stream video.visible {opacity:1}
+.stream video.original {object-fit:contain}
+.stream video.zoomed {transform:scale(2)}
+.stream-head small {font-size:10px;color:white;background:#0c142bad;padding:3px 6px;border-radius:4px}
+@container(max-width:210px){.stream-head small {display:none}}

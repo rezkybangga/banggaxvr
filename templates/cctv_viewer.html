@@ -116,12 +116,15 @@
                     </button>
                     <template x-if="slot">
                         <div class="stream" @dblclick="toggleSlotFullscreen(index)">
-                            <template x-if="isPlaying && wallFrames[slot.id]">
+                            <video :data-rtc="slot.id" autoplay muted playsinline disablepictureinpicture
+                                   :class="{visible: isPlaying && rtcLive[slot.id], zoomed: zoomSlot === index, original: originalRatio}"></video>
+                            <template x-if="isPlaying && wallFrames[slot.id] && !rtcLive[slot.id]">
                                 <img :src="wallFrames[slot.id]" :alt="slot.name" :class="{zoomed: zoomSlot === index, original: originalRatio, held: delayed(slot.id)}">
                             </template>
                             <button class="resume" x-show="!isPlaying" @click.stop="togglePlayAll()" title="Lanjutkan tayangan"><i data-lucide="play"></i></button>
                             <div class="stream-head" @dblclick.stop>
                                 <strong x-text="slot.name"></strong>
+                                <small x-show="isPlaying" x-text="rtcLive[slot.id] ? 'RTC ' + rtcLive[slot.id].toUpperCase() : wallFrames[slot.id] ? 'JPEG' : ''"></small>
                                 <button @click.stop="toggleSlotFullscreen(index)" title="Layar penuh"><i data-lucide="maximize"></i></button>
                                 <button @click.stop="closeSlot(index)" title="Tutup slot"><i data-lucide="x"></i></button>
                             </div>
@@ -141,7 +144,7 @@
             <button @click="isMuted = !isMuted" :title="isMuted ? 'Nyalakan audio' : 'Bisukan audio'">
                 <span x-show="isMuted"><i data-lucide="volume-x"></i></span><span x-show="!isMuted"><i data-lucide="volume-2"></i></span>
             </button>
-            <span class="wide" x-text="slots.filter(Boolean).length > 4 ? 'Hemat - 2 fps' : 'Hemat - 4 fps'"></span>
+            <span class="wide" x-text="Object.keys(rtcLive).length ? 'WebRTC / ' + Object.keys(rtcLive).length + ' kanal' : 'Preview JPEG'"></span>
             <div class="spacer"></div>
             <button x-show="showPwaInstallBtn" x-cloak @click="promptPwaInstall()" title="Pasang aplikasi"><i data-lucide="download"></i></button>
             <button class="grid-toggle" @click.stop="showGridMenu = !showGridMenu" :aria-expanded="showGridMenu" title="Pilih tata letak">
@@ -161,6 +164,7 @@
         </div>
     </section>
 </div>
+{% if rtc_enabled %}<script src="/static/rtc.js?v=1"></script>{% endif %}
 <script>
 document.addEventListener('alpine:init', () => {
     {% if current_user.role == 'admin' %}
@@ -201,6 +205,7 @@ document.addEventListener('alpine:init', () => {
         bar(v) { return {width: (v ?? 0) + '%', background: this.tone(v)}; }
     }));
     {% endif %}
+    const transport = window.createRtcWall?.();
     Alpine.data('banggaXvrMonitor', () => ({
         sidebarOpen: window.innerWidth >= 768,
         zoomSlot: null,
@@ -225,6 +230,8 @@ document.addEventListener('alpine:init', () => {
         wallFailed: false,
         loadingStatus: false,
         wallFrames: {},
+        rtcLive: {},
+        delivery: {},
         frameTimes: {},
         wallClock: 0,
         wallBusy: false,
@@ -281,6 +288,7 @@ document.addEventListener('alpine:init', () => {
             clearInterval(this.statusTimer);
             clearInterval(this.wallTimer);
             this.wallTimer = null;
+            transport?.reset();
             this.replaceFrames({});
         },
 
@@ -292,14 +300,25 @@ document.addEventListener('alpine:init', () => {
         },
 
         delayed(id) {
-            return this.isPlaying && !!this.wallFrames[id] &&
+            return this.isPlaying && !this.rtcLive[id] && !!this.wallFrames[id] &&
                 this.wallClock - this.frameTimes[id].at > 2000;
         },
 
         async refreshWall() {
             this.wallClock = performance.now();
+            let ids = [...new Set(this.slots.filter(Boolean).map(c => c.id))];
+            if (transport) {
+                const full = document.fullscreenElement?.querySelector?.(':scope > .stream video');
+                const focused = full ? Number(full.dataset.rtc) : this.slots[this.zoomSlot]?.id;
+                if (full && focused) ids = [focused];
+                const active = this.isPlaying && !document.hidden ? ids : [];
+                const result = transport.sync(active, focused || (ids.length === 1 ? ids[0] : null),
+                                              [...this.$root.querySelectorAll('video[data-rtc]')]);
+                if (JSON.stringify(result.playing) !== JSON.stringify(this.rtcLive)) this.rtcLive = result.playing;
+                ids = result.jpeg;
+            }
+            this.delivery = Object.fromEntries(ids.map(id => [id,true]));
             if (this.wallBusy) return;
-            const ids = [...new Set(this.slots.filter(Boolean).map(c => c.id))];
             if (!this.isPlaying || !ids.length || document.hidden) {
                 if (Object.keys(this.wallFrames).length) this.replaceFrames({});
                 return;
@@ -335,12 +354,12 @@ document.addEventListener('alpine:init', () => {
                 // A partial batch only replaces channels with a new, decodable JPEG.
                 const next = {}, times = {};
                 for (const id of ids) {
-                    if (!this.isCameraActive(id) || !this.wallFrames[id]) continue;
+                    if (!this.delivery[id] || !this.isCameraActive(id) || !this.wallFrames[id]) continue;
                     next[id] = this.wallFrames[id];
                     times[id] = this.frameTimes[id];
                 }
                 pending.forEach(({id,url,stamp,at}, i) => {
-                    if (!valid[i] || !this.isCameraActive(id)) return;
+                    if (!valid[i] || !this.delivery[id] || !this.isCameraActive(id)) return;
                     next[id] = url;
                     times[id] = {stamp, at};
                 });
@@ -401,7 +420,7 @@ document.addEventListener('alpine:init', () => {
             this.loadingStatus = true;
             try {
                 const watch = this.isPlaying && !document.hidden
-                    ? this.slots.filter(Boolean).map(camera => camera.id).join(',') : '';
+                    ? Object.keys(this.delivery).join(',') : '';
                 const res = await fetch('/api/camera_statuses?viewer=1&watch=' + watch, {
                     cache:'no-store', signal: AbortSignal.timeout(10000)
                 });
@@ -428,6 +447,7 @@ document.addEventListener('alpine:init', () => {
 
         cameraStatus(id) {
             if (this.isCameraActive(id) && this.isPlaying) {
+                if (this.rtcLive[id]) return 'Live';
                 if (this.delayed(id)) {
                     const age = Math.max(0, Math.floor((this.wallClock - this.frameTimes[id].at) / 1000));
                     return 'Gambar terakhir ' + age + ' dtk lalu';

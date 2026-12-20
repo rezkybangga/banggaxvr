@@ -61,6 +61,7 @@ class EngineManager:
         self.last_accessed = {}  # camera_id -> timestamp
         self.active_viewers = {} # camera_id -> int
         self.viewer_lock = threading.Lock()
+        self.start_lock = threading.Lock()
         self.ffmpeg_procs = {}   # camera_id -> subprocess.Popen
         self.storage_path = os.path.join(BASE_DIR, 'storage', 'videos')
         
@@ -332,6 +333,10 @@ class EngineManager:
             return False, f"Gagal mengakses folder '{new_path}': {str(e)}"
 
     def start_camera(self, camera_id):
+        with self.start_lock:
+            self._start_camera(camera_id)
+
+    def _start_camera(self, camera_id):
         self.last_accessed[camera_id] = time.time()
         
         # Check if thread is alive

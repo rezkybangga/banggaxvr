@@ -145,3 +145,34 @@ with TemporaryDirectory() as tmp, patch.object(app, 'instance_path', tmp):
         engine_manager.stream_started[123] = time.time() - 15
         assert engine_manager.get_status(123) == 'Reconnecting...'
 print("SPC smoke check passed")
+
+# A 16-tile wall must request all 16 streams, including idle channels.
+with app.app_context():
+    wall = [Camera(name=f'Test {i}', stream_url='rtsp://example.invalid/test') for i in range(16)]
+    db.session.add_all(wall)
+    db.session.commit()
+    ids = [camera.id for camera in wall]
+endpoint = '/api/viewer/frames?ids='
+assert app.test_client().get(endpoint + '1', base_url=base).status_code == 302
+with TemporaryDirectory() as tmp, patch('engine.recorder.TEMP_DIR', tmp), patch.object(engine_manager, 'start_camera') as start:
+    assert client.get(endpoint + '1,abc', base_url=base).status_code == 400
+    assert client.get(endpoint + '1,' * 25 + '2', base_url=base).status_code == 400
+    start.assert_not_called()
+    url = endpoint + ','.join(map(str, ids))
+    assert client.get(url, base_url=base).data == b''
+    assert {call.args[0] for call in start.call_args_list} == set(ids)
+    samples = {}
+    for i, key in enumerate(ids):
+        engine_manager.statuses[key] = 'Live'
+        engine_manager.stream_started[key] = time.time() - 1
+        samples[key] = engine_manager.get_connecting_frame(i)
+        (Path(tmp) / f'cam_{key}.jpg').write_bytes(samples[key])
+    response = client.get(url, base_url=base)
+    assert response.cache_control.no_store
+    offset = 0
+    for part in response.headers['X-Frames'].split(','):
+        key, size = map(int, part.split(':'))
+        assert response.data[offset:offset + size] == samples.pop(key)
+        offset += size
+    assert not samples and offset == len(response.data)
+print("16-channel wall check passed")

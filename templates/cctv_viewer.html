@@ -57,7 +57,7 @@
         <div class="viewer-head">
             <button x-show="!sidebarOpen" @click="sidebarOpen = true" title="Daftar kamera" aria-controls="camera-panel"><i data-lucide="menu"></i></button>
             <h1>CCTV Viewer</h1>
-            <button @click="autoPlay = !autoPlay; fillSlots()" :aria-pressed="autoPlay" title="Isi otomatis hingga empat slot">
+            <button @click="autoPlay = !autoPlay; fillSlots()" :aria-pressed="autoPlay" title="Isi otomatis sesuai jumlah slot">
                 <i data-lucide="list-video"></i><span class="wide">Otomatis</span>
             </button>
             <span class="occupancy" x-text="slots.filter(Boolean).length + ' / ' + gridSize + ' slot terisi'"></span>
@@ -80,8 +80,8 @@
                     </button>
                     <template x-if="slot">
                         <div class="stream" @dblclick="toggleSlotFullscreen(index)">
-                            <template x-if="isPlaying">
-                                <img :src="'/video_feed/' + slot.id" :alt="slot.name" :class="{zoomed: zoomSlot === index}">
+                            <template x-if="isPlaying && (gridSize <= 4 || wallFrames[slot.id])">
+                                <img :src="gridSize > 4 ? wallFrames[slot.id] : '/video_feed/' + slot.id" :alt="slot.name" :class="{zoomed: zoomSlot === index}">
                             </template>
                             <button class="resume" x-show="!isPlaying" @click.stop="togglePlayAll()" title="Lanjutkan tayangan"><i data-lucide="play"></i></button>
                             <div class="stream-head" @dblclick.stop>
@@ -149,6 +149,10 @@ document.addEventListener('alpine:init', () => {
         preferredId: {{ active_cam_id|default(none)|tojson }},
         autoPlay: true,
         loadingStatus: false,
+        wallFrames: {},
+        wallBusy: false,
+        wallTimer: null,
+        statusTimer: null,
         groups: [
             {% for group in groups %}{id: {{ group.id }}, name: {{ group.name|tojson }}},{% endfor %}
         ],
@@ -167,7 +171,8 @@ document.addEventListener('alpine:init', () => {
             this.filterCameras();
 
             this.fetchStatuses();
-            setInterval(() => this.fetchStatuses(), 3000);
+            this.statusTimer = setInterval(() => this.fetchStatuses(), 3000);
+            this.wallTimer = setInterval(() => this.refreshWall(), 300);
 
             // Check PWA Installation state
             const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -192,6 +197,52 @@ document.addEventListener('alpine:init', () => {
             });
 
             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+        },
+
+        destroy() {
+            clearInterval(this.statusTimer);
+            clearInterval(this.wallTimer);
+            this.wallTimer = null;
+            this.replaceFrames({});
+        },
+
+        replaceFrames(next) {
+            const old = Object.values(this.wallFrames);
+            this.wallFrames = next;
+            this.$nextTick(() => old.forEach(url => URL.revokeObjectURL(url)));
+        },
+
+        async refreshWall() {
+            if (this.wallBusy) return;
+            const ids = [...new Set(this.slots.filter(Boolean).map(c => c.id))];
+            if (this.gridSize <= 4 || !this.isPlaying || !ids.length || document.hidden) {
+                if (Object.keys(this.wallFrames).length) this.replaceFrames({});
+                return;
+            }
+            this.wallBusy = true;
+            try {
+                const res = await fetch('/api/viewer/frames?ids=' + ids.join(','), {
+                    cache: 'no-store', signal: AbortSignal.timeout(6000)
+                });
+                if (!res.ok || !res.headers.has('X-Frames')) throw new Error();
+                const data = await res.blob();
+                if (!this.wallTimer || !this.isPlaying || this.gridSize <= 4) return;
+                const next = {};
+                let offset = 0;
+                for (const part of res.headers.get('X-Frames').split(',')) {
+                    if (!part) continue;
+                    const [id, size] = part.split(':').map(Number);
+                    if (size > 0 && offset + size <= data.size && this.isCameraActive(id)) {
+                        next[id] = URL.createObjectURL(data.slice(offset, offset + size, 'image/jpeg'));
+                    }
+                    offset += size;
+                }
+                this.replaceFrames(next);
+            } catch {
+                this.replaceFrames({});
+            } finally {
+                this.wallBusy = false;
+            }
         },
 
         filterCameras() {
@@ -229,8 +280,7 @@ document.addEventListener('alpine:init', () => {
             const priority = c => c.id === this.preferredId ? 0 :
                 this.cameraStatus(c.id) === 'Live' ? 1 : c.recorderId ? 2 : 3;
             eligible.sort((a,b) => priority(a) - priority(b));
-            // Bound automatic MJPEG requests; larger layouts remain available manually.
-            const picks = eligible.slice(0, Math.min(this.gridSize, 4));
+            const picks = eligible.slice(0, this.gridSize);
             const wanted = new Set(picks.map(c => c.id));
             const slots = this.slots.map(c => c && wanted.has(c.id) ? c : null);
             for (const camera of picks) {

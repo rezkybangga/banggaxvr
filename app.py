@@ -170,7 +170,7 @@ def check_operator_access():
             
     # 2. Operator Desktop (View Only):
     elif current_user.role == 'user':
-        allowed_op = ['cctv_viewer', 'mobile', 'video_feed', 'api_camera_snapshot', 'get_camera_status', 'logout', 'static', 'manifest', 'service_worker', 'playback']
+        allowed_op = ['viewer_frames', 'cctv_viewer', 'mobile', 'video_feed', 'api_camera_snapshot', 'get_camera_status', 'logout', 'static', 'manifest', 'service_worker', 'playback']
         if request.endpoint not in allowed_op:
             return redirect(url_for('cctv_viewer'))
 
@@ -673,6 +673,33 @@ def api_test_storage_path():
         })
     except Exception as e:
         return jsonify({'success': False, 'message': f"Tidak dapat menulis ke folder: {str(e)}"}), 400
+
+@app.get('/api/viewer/frames')
+@login_required
+def viewer_frames():
+    # One short response per wall refresh, with a byte index for each JPEG.
+    from engine.recorder import TEMP_DIR
+    raw = request.args.get('ids', '').split(',')
+    if len(raw) > 25 or any(not v.isascii() or not v.isdigit() or len(v) > 10 for v in raw):
+        return 'Invalid camera list', 400
+    ids = set(map(int, raw))
+    rows = db.session.query(Camera.id).filter(Camera.id.in_(ids)).all()
+    frames, index = [], []
+    for camera_id, in rows:
+        engine_manager.start_camera(camera_id)
+        if not engine_manager.get_status(camera_id).startswith('Live'):
+            continue
+        try:
+            with open(os.path.join(TEMP_DIR, f'cam_{camera_id}.jpg'), 'rb') as source:
+                frame = source.read()
+        except OSError:
+            continue
+        if frame.startswith(b'\xff\xd8') and frame.endswith(b'\xff\xd9'):
+            frames.append(frame)
+            index.append(f'{camera_id}:{len(frame)}')
+    return Response(b''.join(frames), mimetype='application/octet-stream',
+                    headers={'X-Frames': ','.join(index), 'Cache-Control': 'private, no-store'})
+
 
 @app.route('/video_feed/<int:camera_id>')
 def video_feed(camera_id):

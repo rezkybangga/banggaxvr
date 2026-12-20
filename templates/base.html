@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 {% set viewer = 'cctv' in request.path %}
-<html lang="id" class="{{ 'dark' if viewer else 'light' }}">
+<html lang="id" class="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -8,7 +8,7 @@
 
     <!-- PWA & Mobile Web App Manifest -->
     <link rel="manifest" href="/manifest.json">
-    <meta name="theme-color" content="{{ '#080C14' if viewer else '#6571ff' }}">
+    <meta name="theme-color" content="#6571ff">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="application-name" content="BanggaXVR">
 
@@ -73,14 +73,7 @@
     <!-- Alpine.js -->
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 
-    {% if viewer %}
-    <style>
-        :root {--bg-base:#0B0F19;--bg-surface:#111827;--bg-card:#161F30;--text-base:#F8FAFC;--text-muted:#94A3B8;--border:#1F293D;--accent:#FF2D20}
-        body {background:var(--bg-base);color:var(--text-base)}
-    </style>
-    {% else %}
-    <link rel="stylesheet" href="/static/admin.css?v=1">
-    {% endif %}
+    <link rel="stylesheet" href="/static/{{ 'viewer' if viewer else 'admin' }}.css?v=1">
 </head>
 <body class="antialiased {{ 'min-h-screen flex' if viewer else 'admin' }}">
     {% if not viewer %}

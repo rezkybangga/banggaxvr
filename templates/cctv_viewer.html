@@ -1,484 +1,130 @@
 {% extends "base.html" %}
-{% block header %}BanggaXVR Multi-Monitor Surveillance{% endblock %}
+{% block header %}CCTV Viewer{% endblock %}
 {% block content %}
-<style>
-    header, aside { display: none !important; }
-    main { padding: 0 !important; margin: 0 !important; max-width: 100vw !important; width: 100vw !important; height: 100vh !important; overflow: hidden !important; }
-    main > div { padding: 0 !important; margin: 0 !important; max-width: 100vw !important; width: 100vw !important; height: 100vh !important; }
-</style>
-
-<div x-data="banggaXvrMonitor()" class="flex h-screen w-screen max-w-full overflow-hidden bg-[#070A12] select-none font-sans relative" @click="closePopups($event)">
-    
-    <!-- Mobile Backdrop for Sidebar Drawer on iPhone / Mobile -->
-    <div x-show="sidebarOpen" 
-         x-transition:enter="transition-opacity ease-linear duration-200"
-         x-transition:enter-start="opacity-0"
-         x-transition:enter-end="opacity-100"
-         x-transition:leave="transition-opacity ease-linear duration-150"
-         x-transition:leave-start="opacity-100"
-         x-transition:leave-end="opacity-0"
-         @click="sidebarOpen = false" 
-         class="md:hidden fixed inset-0 bg-black/75 backdrop-blur-xs z-30"></div>
-
-    <!-- LEFT SIDEBAR: Modern Laravel 11 Deep Dark Slate Theme -->
-    <div :class="sidebarOpen ? 'w-72 md:relative fixed inset-y-0 left-0 z-40 border-r shadow-2xl' : 'w-0 border-r-0 overflow-hidden'" 
-         class="bg-[#080C14] border-slate-800/80 flex flex-col shrink-0 transition-all duration-300 ease-in-out relative">
-        
-        <!-- Top Toolbar: + Add, Refresh, Layout, More, and PANAH KIRI (Collapse to Fullscreen) -->
-        <div class="h-11 px-3 border-b border-slate-800/80 flex items-center justify-between shrink-0 bg-[#060910]">
-            <div class="flex items-center gap-1.5">
-                <a href="/cameras" class="flex items-center gap-1.5 text-xs font-bold text-slate-300 hover:text-white px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 hover:border-laravel-500/50 hover:bg-laravel-500/10 transition">
-                    <i data-lucide="plus" class="w-3.5 h-3.5 text-laravel-400"></i>
-                    <span>Add</span>
-                </a>
-                <a href="/mobile" title="Buka Versi Murni Mobile (Android & iPhone)" class="flex items-center gap-1 text-xs font-bold text-emerald-400 hover:text-white px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500 transition">
-                    <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
-                    <span>Mobile</span>
-                </a>
-            </div>
-
-            <div class="flex items-center gap-1 text-slate-400">
-                <button @click="refreshCameras()" title="Refresh Kamera" class="w-7 h-7 rounded-lg hover:bg-slate-800 flex items-center justify-center hover:text-white transition">
-                    <i data-lucide="rotate-cw" class="w-3.5 h-3.5" :class="isRefreshing ? 'animate-spin text-laravel-400' : ''"></i>
-                </button>
-                <button @click="filterMode = filterMode === 'all' ? 'active' : 'all'" title="Filter Aktif" class="w-7 h-7 rounded-lg hover:bg-slate-800 flex items-center justify-center hover:text-white transition">
-                    <i data-lucide="filter" class="w-3.5 h-3.5" :class="filterMode === 'active' ? 'text-laravel-400' : ''"></i>
-                </button>
-                <button title="Tampilan List" class="w-7 h-7 rounded-lg hover:bg-slate-800 flex items-center justify-center hover:text-white transition">
-                    <i data-lucide="list" class="w-3.5 h-3.5 text-slate-300"></i>
-                </button>
-                <a href="/cameras" title="Pengaturan Lanjutan" class="w-7 h-7 rounded-lg hover:bg-slate-800 flex items-center justify-center hover:text-white transition">
-                    <i data-lucide="more-horizontal" class="w-4 h-4 text-slate-400"></i>
-                </a>
-
-                <!-- TOMBOL PANAH KE KIRI: Collapse Sidebar -> Fullscreen Melebar -->
-                <button @click="sidebarOpen = false" 
-                        title="Tutup Sidebar / Fullscreen CCTV (Panah Kiri)" 
-                        class="w-7 h-7 rounded-lg bg-slate-900 border border-slate-700/80 hover:border-laravel-500 hover:bg-laravel-500/20 text-slate-300 hover:text-white flex items-center justify-center transition shadow-xs group ml-0.5">
-                    <i data-lucide="chevron-left" class="w-4 h-4 text-laravel-400 group-hover:-translate-x-0.5 transition-transform"></i>
-                </button>
-            </div>
+{% set layouts = [1, 2, 4, 6, 7, 9, 10, 13, 16, 25] %}
+<div class="monitor" x-data="banggaXvrMonitor()" @click="closePopups()" @keydown.escape.window="showGridMenu = false; if (innerWidth < 768) sidebarOpen = false">
+    <button x-cloak x-show="sidebarOpen" class="drawer-mask" @click="sidebarOpen = false" aria-label="Tutup daftar kamera"></button>
+    <aside class="devices" id="camera-panel" x-show="sidebarOpen" x-cloak>
+        <div class="brand-row">
+            <a href="/" class="wordmark">Bangga<span>XVR</span></a>
+            <button @click="sidebarOpen = false" title="Tutup daftar kamera"><i data-lucide="panel-left-close"></i></button>
         </div>
-
-        <!-- Floating Vertical Collapse Tab on Sidebar Border (Desktop) -->
-        <button @click="sidebarOpen = false" 
-                title="Sembunyikan Sidebar (Panah Kiri)" 
-                class="hidden md:flex absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-12 bg-slate-900 border border-slate-700/80 rounded-r-lg items-center justify-center text-slate-400 hover:text-laravel-400 hover:bg-slate-800 shadow-xl z-30 transition cursor-pointer group">
-            <i data-lucide="chevron-left" class="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform"></i>
-        </button>
-
-        <!-- Second Row: Sort/Filter Dropdown & Search Input (Laravel Dark Style) -->
-        <div class="p-2.5 border-b border-slate-800/80 flex items-center gap-2 bg-[#080C14]">
-            <div class="relative">
-                <select x-model="selectedGroup" @change="filterCameras()" class="text-xs font-bold text-slate-300 py-1.5 pl-2 pr-6 bg-slate-900 border border-slate-700/80 hover:border-slate-600 rounded-xl focus:ring-1 focus:ring-laravel-500 focus:border-laravel-500 focus:outline-none cursor-pointer appearance-none">
-                    <option value="all">Name</option>
-                    {% for group in groups %}
-                        <option value="{{ group.id }}">{{ group.name }}</option>
-                    {% endfor %}
+        <div class="filters">
+            <div class="line">
+                <h2>Daftar kamera <span class="total" x-text="filteredCameras.length"></span></h2>
+                <button @click="refreshCameras()" title="Perbarui status" :class="{spinning: isRefreshing}"><i data-lucide="refresh-cw"></i></button>
+            </div>
+            <label class="search"><i data-lucide="search"></i>
+                <input type="search" x-model="searchQuery" placeholder="Cari kamera..." aria-label="Cari kamera">
+            </label>
+            <div class="line">
+                <select x-model="selectedGroup" aria-label="Grup kamera">
+                    <option value="all">Semua grup</option>
+                    {% for group in groups %}<option value="{{ group.id }}">{{ group.name }}</option>{% endfor %}
                 </select>
-                <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400 absolute right-2 top-2.5 pointer-events-none"></i>
-            </div>
-
-            <div class="relative flex-1">
-                <input type="text" x-model="searchQuery" @input="filterCameras()" placeholder="Search camera..." 
-                       class="w-full py-1.5 pl-2.5 pr-7 bg-slate-900 hover:bg-slate-900/90 focus:bg-slate-950 text-xs border border-slate-700/80 rounded-xl focus:outline-none focus:border-laravel-500 focus:ring-1 focus:ring-laravel-500 text-slate-100 transition placeholder:text-slate-500">
-                <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none"></i>
+                <button class="filter-live" title="Hanya kamera live" :aria-pressed="filterMode === 'active'"
+                        @click="filterMode = filterMode === 'all' ? 'active' : 'all'"><i data-lucide="list-filter"></i>Live</button>
             </div>
         </div>
-
-        <!-- Camera Device Cards List (Modern Laravel Dark Cards) -->
-        <div class="flex-1 overflow-y-auto divide-y divide-slate-800/50">
+        <div class="device-list" x-cloak>
             <template x-for="camera in filteredCameras" :key="camera.id">
-                <div @click="assignToActiveSlot(camera)" 
-                     @dblclick="openSingleView(camera)"
-                     class="p-2.5 hover:bg-slate-800/60 cursor-pointer transition flex items-center gap-2.5 group relative"
-                     :class="isCameraActive(camera.id) ? 'bg-laravel-500/10 border-l-2 border-laravel-500' : ''">
-                    
-                    <!-- Thumbnail Preview -->
-                    <div class="w-20 h-12 rounded-lg bg-slate-950 border border-slate-800 overflow-hidden shrink-0 relative shadow-md flex items-center justify-center group-hover:border-laravel-500/50 transition">
-                        <img :src="'/api/camera_snapshot/' + camera.id" 
-                             @error="$event.target.style.display='none'; $event.target.nextElementSibling.style.display='flex'"
-                             class="w-full h-full object-cover">
-                        <div class="hidden absolute inset-0 bg-slate-900 items-center justify-center text-slate-500">
-                            <i data-lucide="camera" class="w-5 h-5 opacity-40"></i>
-                        </div>
-
-                        <!-- Mini Shared / Online Tag on thumbnail -->
-                        <div class="absolute bottom-0 left-0 right-0 px-1 py-0.5 bg-black/80 backdrop-blur-xs flex items-center justify-between">
-                            <span class="text-[8px] text-white font-mono flex items-center gap-1">
-                                <span class="w-1.5 h-1.5 rounded-full" :class="cameraStatus(camera.id) === 'Live' ? 'bg-emerald-400' : 'bg-amber-400'"></span>
-                                <span x-text="cameraStatus(camera.id) === 'Live' ? 'Live' : 'Standby'"></span>
-                            </span>
+                <div class="device" :class="{assigned: isCameraActive(camera.id)}">
+                    <button class="thumb" @click="assignToActiveSlot(camera)" @dblclick="openSingleView(camera)" :aria-label="'Tampilkan ' + camera.name">
+                        <i data-lucide="camera"></i>
+                        <img loading="lazy" :src="'/api/camera_snapshot/' + camera.id" alt="" @error="$el.hidden=true">
+                    </button>
+                    <div class="details">
+                        <button class="device-name" @click="assignToActiveSlot(camera)" @dblclick="openSingleView(camera)"
+                                :title="camera.name" x-text="camera.name"></button>
+                        <div class="line">
+                            <span class="status" :class="{live: cameraStatus(camera.id) === 'Live'}" x-text="cameraStatus(camera.id)"></span>
+                            <button @click="openCameraInfo(camera)" title="Info perangkat"><i data-lucide="info"></i></button>
+                            <a :href="'/playback?cam_id=' + camera.id" title="Putar rekaman"><i data-lucide="history"></i></a>
                         </div>
                     </div>
-
-                    <!-- Camera Details -->
-                    <div class="flex-1 min-w-0">
-                        <div class="flex items-center justify-between gap-1">
-                            <p class="text-xs font-bold text-slate-200 truncate group-hover:text-white transition" x-text="camera.name"></p>
-                        </div>
-
-                        <!-- 3 Sub-icons: Info, Timeline/Playback, Cloud/Storage -->
-                        <div class="flex items-center gap-2 mt-1.5 text-slate-400">
-                            <button @click.stop="openCameraInfo(camera)" title="Info Perangkat" class="hover:text-white transition">
-                                <i data-lucide="help-circle" class="w-3.5 h-3.5"></i>
-                            </button>
-                            <a :href="'/playback?cam_id=' + camera.id" title="Putar Rekaman (Playback)" class="hover:text-laravel-400 transition">
-                                <i data-lucide="clock" class="w-3.5 h-3.5"></i>
-                            </a>
-                            <a href="/storage-settings" title="Penyimpanan Cloud/SD" class="hover:text-white transition">
-                                <i data-lucide="hard-drive" class="w-3.5 h-3.5"></i>
-                            </a>
-                            <span class="ml-auto text-[9px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-tight"
-                                  :class="cameraStatus(camera.id) === 'Live' ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-400 border border-slate-700'">
-                                <span x-text="cameraStatus(camera.id) === 'Live' ? 'Online' : 'Ready'"></span>
-                            </span>
-                        </div>
-                    </div>
-
-                    <!-- Active Indicator bar -->
-                    <div x-show="isCameraActive(camera.id)" class="w-1 h-6 rounded-full bg-laravel-500 absolute right-1"></div>
                 </div>
             </template>
-
-            <div x-show="filteredCameras.length === 0" class="p-8 text-center text-xs text-slate-500">
-                Tidak ada kamera yang cocok.
-            </div>
+            <p class="no-results" x-show="!filteredCameras.length" x-text="allCameras.length ? 'Tidak ada kamera yang cocok.' : 'Belum ada kamera terdaftar.'"></p>
         </div>
-
-        <!-- Sidebar Footer -->
-        <div class="p-2.5 border-t border-slate-800/80 bg-[#060910] flex items-center justify-between text-xs text-slate-400">
-            <a href="/" class="font-bold text-slate-300 hover:text-white flex items-center gap-1.5 py-1 transition">
-                <i data-lucide="arrow-left" class="w-3.5 h-3.5 text-laravel-400"></i> Dashboard
-            </a>
-            <span class="text-[11px] font-mono text-slate-400" x-text="allCameras.length + ' Total Cam'"></span>
+        <div class="side-footer">
+            <a href="/" title="Dashboard"><i data-lucide="layout-dashboard"></i>Dashboard</a>
+            <a href="/logout" title="Keluar"><i data-lucide="log-out"></i></a>
         </div>
-    </div>
-
-    <!-- Floating Edge Button to Reopen Sidebar (Panah Kanan) - Appears when sidebar is collapsed -->
-    <button x-show="!sidebarOpen" 
-            x-transition:enter="transition ease-out duration-200"
-            x-transition:enter-start="-translate-x-full opacity-0"
-            x-transition:enter-end="translate-x-0 opacity-100"
-            x-transition:leave="transition ease-in duration-150"
-            x-transition:leave-start="translate-x-0 opacity-100"
-            x-transition:leave-end="-translate-x-full opacity-0"
-            @click="sidebarOpen = true" 
-            title="Buka Daftar Kamera (Panah Kanan)" 
-            class="fixed left-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-[#080C14]/95 backdrop-blur-md border-r-2 border-y border-laravel-500 rounded-r-xl flex items-center justify-center text-laravel-400 hover:text-white hover:bg-laravel-500 shadow-2xl z-40 transition group cursor-pointer ring-1 ring-laravel-500/30">
-        <i data-lucide="chevron-right" class="w-4 h-4 group-hover:translate-x-0.5 transition-transform text-white"></i>
-    </button>
-
-    <!-- MAIN MONITORING AREA: Modern Dark Slate & BanggaXVR Theme -->
-    <div class="flex-1 flex flex-col bg-[#0B0F19] relative min-w-0 overflow-hidden">
-        
-        <!-- iOS & Mobile PWA Installation Helper Banner -->
-        <div x-show="showIosInstallHint" 
-             x-transition:enter="transition ease-out duration-200"
-             x-transition:enter-start="-translate-y-full opacity-0"
-             x-transition:enter-end="translate-y-0 opacity-100"
-             x-transition:leave="transition ease-in duration-150"
-             x-transition:leave-start="translate-y-0 opacity-100"
-             x-transition:leave-end="-translate-y-full opacity-0"
-             class="absolute top-3 left-1/2 -translate-x-1/2 z-50 w-[95%] max-w-md bg-slate-900/98 backdrop-blur-xl border border-laravel-500/60 rounded-2xl p-3 shadow-2xl text-white select-none">
-            <div class="flex items-start gap-3">
-                <div class="w-9 h-9 rounded-xl bg-laravel-500/20 border border-laravel-500/40 flex items-center justify-center shrink-0">
-                    <i data-lucide="smartphone" class="w-5 h-5 text-laravel-400"></i>
-                </div>
-                <div class="flex-1 min-w-0">
-                    <h4 class="text-xs font-bold text-white flex items-center gap-1.5">
-                        <span>Pasang BanggaXVR di iPhone / HP</span>
-                        <span class="text-[9px] px-1.5 py-0.2 rounded bg-laravel-500/30 text-laravel-300 font-mono">PWA Standalone</span>
-                    </h4>
-                    <p class="text-[11px] text-slate-300 mt-1 leading-snug">
-                        Untuk tampilan fullscreen tanpa bilah browser di iPhone, ketuk ikon 
-                        <span class="inline-flex items-center px-1 rounded bg-slate-800 text-slate-200 font-bold border border-slate-700">
-                            <i data-lucide="share" class="w-3 h-3 inline mr-1 text-sky-400"></i> Bagikan
-                        </span> 
-                        di Safari, lalu pilih <strong class="text-white">"Tambah ke Layar Utama" (Add to Home Screen)</strong>.
-                    </p>
-                </div>
-                <button @click="dismissIosHint()" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition">
-                    <i data-lucide="x" class="w-4 h-4"></i>
-                </button>
-            </div>
+    </aside>
+    <section class="stage">
+        <div class="viewer-head">
+            <button x-show="!sidebarOpen" @click="sidebarOpen = true" title="Daftar kamera" aria-controls="camera-panel"><i data-lucide="menu"></i></button>
+            <h1>CCTV Viewer</h1>
+            <span class="occupancy" x-text="slots.filter(Boolean).length + ' / ' + gridSize + ' slot terisi'"></span>
+            {% if current_user.role == 'admin' %}
+            <a class="primary add-camera" href="/cameras" title="Tambah kamera"><i data-lucide="plus"></i><span>Tambah kamera</span></a>
+            {% endif %}
         </div>
-        
-        <!-- Video Grid Container -->
-        <div class="flex-1 grid gap-[2px] bg-[#05070D] p-[2px] overflow-hidden" :class="gridClass()">
+        <div x-cloak x-show="showIosInstallHint" class="install-hint">
+            <span>Di Safari, pilih Bagikan lalu Tambah ke Layar Utama untuk memasang BanggaXVR.</span>
+            <button @click="dismissIosHint()" title="Tutup"><i data-lucide="x"></i></button>
+        </div>
+        <div class="video-wall" :data-size="gridSize" x-cloak>
             <template x-for="(slot, index) in slots" :key="index">
-                <div @click="selectSlot(index)" 
-                     class="relative bg-[#0F1420] transition-all duration-150 group overflow-hidden flex items-center justify-center cursor-pointer select-none rounded-lg"
-                     :class="[
-                         selectedSlot === index ? 'ring-2 ring-laravel-500 border-laravel-500 z-20 shadow-xl shadow-laravel-500/15' : 'border border-slate-800/80',
-                         (gridSize === 6 || gridSize === 7 || gridSize === 10 || gridSize === 13) && index === 0 ? 'col-span-2 row-span-2' : ''
-                     ]">
-                    
-                    <!-- Empty Slot Watermark (BanggaXVR Brand Watermark) -->
-                    <div x-show="!slot" class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none select-none">
-                        <div class="flex items-center gap-2.5 opacity-25 group-hover:opacity-45 transition duration-300">
-                            <div class="w-8 h-8 rounded-lg bg-laravel-500/10 border border-laravel-500/30 flex items-center justify-center">
-                                <i data-lucide="shield" class="w-5 h-5 text-laravel-500"></i>
-                            </div>
-                            <span class="text-slate-200 font-extrabold tracking-wider text-xl sm:text-2xl font-sans">Bangga<span class="text-laravel-500">XVR</span></span>
-                        </div>
-                        <span class="text-[10px] font-mono text-slate-500 mt-1.5 tracking-widest uppercase opacity-40">Slot Kosong &bull; Pilih Kamera</span>
-                    </div>
-
-                    <!-- Video Stream Player -->
+                <div class="tile" :class="{chosen: selectedSlot === index}" @click="selectSlot(index)"
+                     tabindex="0" @keydown.enter.self="selectSlot(index)" :aria-label="'Slot ' + (index + 1)">
+                    <button class="empty-slot" x-show="!slot" @click="sidebarOpen = true" title="Pilih kamera untuk slot ini">
+                        <span class="channel" x-text="String(index + 1).padStart(2,'0')"></span>
+                        <span class="empty-icon"><i data-lucide="video"></i></span>
+                        <span class="empty-label">Pilih kamera</span>
+                    </button>
                     <template x-if="slot">
-                        <div class="absolute inset-0 bg-black flex items-center justify-center">
-                            <img :src="'/video_feed/' + slot.id" 
-                                 class="w-full h-full object-contain pointer-events-none" 
-                                 :alt="slot.name">
-
-                            <!-- Hover Overlay Controls -->
-                            <div class="absolute top-0 left-0 right-0 p-2.5 bg-gradient-to-b from-black/85 via-black/40 to-transparent flex justify-between items-center opacity-0 group-hover:opacity-100 transition duration-200 z-10 pointer-events-auto">
-                                <div class="flex items-center gap-2">
-                                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                                    <span class="text-white text-xs font-bold drop-shadow truncate max-w-xs" x-text="slot.name"></span>
-                                </div>
-                                <div class="flex items-center gap-1.5">
-                                    <button @click.stop="toggleSlotFullscreen(index)" title="Layar Penuh" class="w-7 h-7 rounded-lg bg-black/60 hover:bg-laravel-500 text-white flex items-center justify-center transition">
-                                        <i data-lucide="maximize" class="w-3.5 h-3.5"></i>
-                                    </button>
-                                    <button @click.stop="closeSlot(index)" title="Tutup Slot" class="w-7 h-7 rounded-lg bg-black/60 hover:bg-rose-600 text-white flex items-center justify-center transition">
-                                        <i data-lucide="x" class="w-3.5 h-3.5"></i>
-                                    </button>
-                                </div>
+                        <div class="stream" @dblclick="toggleSlotFullscreen(index)">
+                            <template x-if="isPlaying">
+                                <img :src="'/video_feed/' + slot.id" :alt="slot.name" :class="{zoomed: zoomSlot === index}">
+                            </template>
+                            <button class="resume" x-show="!isPlaying" @click.stop="togglePlayAll()" title="Lanjutkan tayangan"><i data-lucide="play"></i></button>
+                            <div class="stream-head" @dblclick.stop>
+                                <strong x-text="slot.name"></strong>
+                                <button @click.stop="toggleSlotFullscreen(index)" title="Layar penuh"><i data-lucide="maximize"></i></button>
+                                <button @click.stop="closeSlot(index)" title="Tutup slot"><i data-lucide="x"></i></button>
                             </div>
-
-                            <!-- Bottom Left BanggaXVR Live Badge -->
-                            <div class="absolute bottom-2 left-2 z-10 pointer-events-none">
-                                <span class="px-2 py-0.5 rounded text-[10px] bg-slate-950/80 text-slate-300 border border-slate-800 font-mono flex items-center gap-1.5 backdrop-blur-md">
-                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                                    <span class="text-laravel-400 font-bold">BanggaXVR</span> Live
-                                </span>
-                            </div>
+                            <span class="status" :class="{live: isPlaying && cameraStatus(slot.id) === 'Live'}" x-text="isPlaying ? cameraStatus(slot.id) : 'Dijeda'"></span>
                         </div>
                     </template>
-
-                    <!-- Active Border Laravel Indicator -->
-                    <div x-show="selectedSlot === index" class="absolute inset-0 border-2 border-laravel-500 pointer-events-none z-20 rounded-lg"></div>
                 </div>
             </template>
         </div>
-
-        <!-- BOTTOM TOOLBAR: Modern Dark Laravel Style with BanggaXVR Accent -->
-        <div class="h-11 bg-[#080C14]/95 backdrop-blur-xl border-t border-slate-800/90 px-3 flex items-center justify-between shrink-0 z-30 relative select-none text-slate-300">
-            
-            <!-- Left Controls: Collapse Sidebar, Play/Pause, Cloud, SD, Volume, HD -->
-            <div class="flex items-center gap-2 sm:gap-3">
-                <!-- Sidebar Toggle Panah Kiri / Kanan -->
-                <button @click="sidebarOpen = !sidebarOpen" 
-                        class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800/80 transition font-bold text-xs flex items-center gap-1 group" 
-                        :title="sidebarOpen ? 'Sembunyikan Sidebar / Fullscreen CCTV (Panah Kiri)' : 'Buka Sidebar Kamera (Panah Kanan)'">
-                    <i :data-lucide="sidebarOpen ? 'chevron-left' : 'chevron-right'" class="w-4 h-4 text-laravel-400 group-hover:scale-110 transition-transform"></i>
-                    <span class="text-[11px] hidden sm:inline text-slate-300" x-text="sidebarOpen ? 'Fullscreen' : 'Sidebar'"></span>
+        <div class="controls">
+            <button class="primary" @click="togglePlayAll()" :title="isPlaying ? 'Jeda tayangan' : 'Putar tayangan'">
+                <span x-show="isPlaying"><i data-lucide="pause"></i></span><span x-show="!isPlaying"><i data-lucide="play"></i></span>
+            </button>
+            <a href="/playback" title="Pemutaran video"><i data-lucide="history"></i><span class="wide">Rekaman</span></a>
+            {% if current_user.role == 'admin' %}
+            <a href="/storage-settings" title="Penyimpanan lokal, cloud, dan NAS"><i data-lucide="hard-drive"></i></a>
+            {% endif %}
+            <button @click="isMuted = !isMuted" :title="isMuted ? 'Nyalakan audio' : 'Bisukan audio'">
+                <span x-show="isMuted"><i data-lucide="volume-x"></i></span><span x-show="!isMuted"><i data-lucide="volume-2"></i></span>
+            </button>
+            <button @click="toggleQuality()" x-text="quality" title="Kualitas video"></button>
+            <div class="spacer"></div>
+            <button x-show="showPwaInstallBtn" x-cloak @click="promptPwaInstall()" title="Pasang aplikasi"><i data-lucide="download"></i></button>
+            <button class="grid-toggle" @click.stop="showGridMenu = !showGridMenu" :aria-expanded="showGridMenu" title="Pilih tata letak">
+                <i data-lucide="layout-grid"></i><span x-text="gridSize"></span><i data-lucide="chevron-up"></i>
+            </button>
+            <button @click="toggleDigitalZoom()" title="Perbesar slot terpilih" :disabled="!slots[selectedSlot]" :aria-pressed="zoomSlot === selectedSlot"><i data-lucide="zoom-in"></i></button>
+            <button @click="toggleAppFullscreen()" title="Layar penuh"><i data-lucide="maximize-2"></i></button>
+            <div class="layout-menu" x-cloak x-show="showGridMenu" @click.stop>
+                <h2>Tata letak kamera</h2>
+                {% for size in layouts %}
+                <button @click="setGrid({{ size }})" :aria-pressed="gridSize === {{ size }}">
+                    <span class="mini" data-size="{{ size }}">{% for n in range(size) %}<b></b>{% endfor %}</span>{{ size }}
                 </button>
-
-                <!-- Signature Laravel Crimson Play Pill Button -->
-                <button @click="togglePlayAll()" 
-                        class="w-7 h-7 rounded-full bg-gradient-to-r from-laravel-500 to-rose-600 hover:from-laravel-600 hover:to-rose-700 text-white flex items-center justify-center shadow-md shadow-laravel-500/25 transition" 
-                        :title="isPlaying ? 'Hentikan Semua Tayangan' : 'Putar Semua Kamera'">
-                    <i :data-lucide="isPlaying ? 'pause' : 'play'" class="w-3.5 h-3.5 fill-current ml-0.5"></i>
-                </button>
-
-                <!-- Cloud Storage Icon -->
-                <a href="/storage-settings" title="Penyimpanan Cloud / NAS" class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
-                    <i data-lucide="cloud" class="w-4 h-4"></i>
-                </a>
-
-                <!-- Harddrive / SD Card Icon -->
-                <a href="/storage-settings" title="Harddisk / Rekaman Lokal" class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
-                    <i data-lucide="hard-drive" class="w-4 h-4"></i>
-                </a>
-
-                <!-- Separator Divider -->
-                <div class="h-4 w-[1px] bg-slate-800 mx-0.5"></div>
-
-                <!-- Speaker Audio Toggle -->
-                <button @click="isMuted = !isMuted" :title="isMuted ? 'Nyalakan Audio' : 'Mute Audio'" class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
-                    <i :data-lucide="isMuted ? 'volume-x' : 'volume-2'" class="w-4 h-4"></i>
-                </button>
-
-                <!-- Stream Quality HD / SD Pill Toggle -->
-                <button @click="toggleQuality()" 
-                        class="px-2 py-0.5 rounded-lg text-[11px] font-bold border transition"
-                        :class="quality === 'HD' ? 'text-white border-slate-700 bg-slate-900 hover:border-laravel-500' : 'text-slate-500 border-slate-800'">
-                    <span x-text="quality"></span>
-                </button>
-            </div>
-
-            <!-- Center Status Info -->
-            <div class="hidden md:flex items-center gap-2 text-xs text-slate-400 font-medium">
-                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span>BanggaXVR Surveillance &bull; <strong class="text-white font-mono" x-text="slots.filter(s => s !== null).length + ' / ' + gridSize + ' Slots'"></strong></span>
-            </div>
-
-            <!-- Right Controls: PWA Install, Visual Grid Selector Popup, Zoom, Fullscreen -->
-            <div class="flex items-center gap-2 relative">
-                
-                <!-- PWA Install Button (Mobile & Desktop App) -->
-                <button x-show="showPwaInstallBtn" 
-                        @click="promptPwaInstall()" 
-                        class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-laravel-500/15 hover:bg-laravel-500 text-laravel-400 hover:text-white border border-laravel-500/40 text-xs font-bold transition shadow-xs"
-                        title="Pasang Aplikasi BanggaXVR (PWA)">
-                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
-                    <span class="text-[11px] hidden sm:inline">Install PWA</span>
-                </button>
-
-                <!-- Grid Selector Trigger Button [ 4 ⌵ ] -->
-                <button @click.stop="showGridMenu = !showGridMenu" 
-                        class="px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-white font-bold text-xs flex items-center gap-1.5 transition"
-                        title="Pilih Layout Grid Kamera">
-                    <span class="font-mono text-xs text-laravel-400" x-text="gridSize"></span>
-                    <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
-                </button>
-
-                <!-- Digital Zoom Button -->
-                <button @click="toggleDigitalZoom()" title="Digital Zoom" class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
-                    <i data-lucide="zoom-in" class="w-4 h-4"></i>
-                </button>
-
-                <!-- Fullscreen Button -->
-                <button @click="toggleAppFullscreen()" title="Layar Penuh Monitor / HP" class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
-                    <i data-lucide="maximize-2" class="w-4 h-4"></i>
-                </button>
-
-                <!-- VISUAL MINIATURE GRID SELECTOR POPUP (Modern Dark Theme) -->
-                <div x-show="showGridMenu" 
-                     x-transition:enter="transition ease-out duration-150"
-                     x-transition:enter-start="opacity-0 translate-y-2 scale-95"
-                     x-transition:enter-end="opacity-100 translate-y-0 scale-100"
-                     x-transition:leave="transition ease-in duration-100"
-                     x-transition:leave-start="opacity-100 translate-y-0 scale-100"
-                     x-transition:leave-end="opacity-0 translate-y-2 scale-95"
-                     @click.stop
-                     class="absolute bottom-12 right-0 w-80 bg-slate-900/98 backdrop-blur-2xl rounded-2xl shadow-2xl border border-slate-700/80 p-4 z-50 select-none text-white ring-1 ring-white/10">
-                    
-                    <div class="grid grid-cols-4 gap-3 text-center">
-                        
-                        <!-- Layout 1 -->
-                        <div @click="setGrid(1)" class="p-1.5 rounded-xl hover:bg-slate-800 cursor-pointer transition flex flex-col items-center group">
-                            <div class="w-12 h-8 rounded-lg p-0.5 border" :class="gridSize === 1 ? 'border-laravel-500 bg-laravel-500/20' : 'border-slate-800 bg-slate-950 group-hover:border-slate-600'">
-                                <div class="w-full h-full rounded-xs transition" :class="gridSize === 1 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                            </div>
-                            <span class="text-[11px] font-mono mt-1 font-semibold" :class="gridSize === 1 ? 'text-laravel-400 font-bold' : 'text-slate-400'">1</span>
-                        </div>
-
-                        <!-- Layout 2 -->
-                        <div @click="setGrid(2)" class="p-1.5 rounded-xl hover:bg-slate-800 cursor-pointer transition flex flex-col items-center group">
-                            <div class="w-12 h-8 rounded-lg p-0.5 border grid grid-cols-2 gap-0.5" :class="gridSize === 2 ? 'border-laravel-500 bg-laravel-500/20' : 'border-slate-800 bg-slate-950 group-hover:border-slate-600'">
-                                <div class="rounded-xs transition" :class="gridSize === 2 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs transition" :class="gridSize === 2 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                            </div>
-                            <span class="text-[11px] font-mono mt-1 font-semibold" :class="gridSize === 2 ? 'text-laravel-400 font-bold' : 'text-slate-400'">2</span>
-                        </div>
-
-                        <!-- Layout 4 (Active with signature Laravel Crimson boxes) -->
-                        <div @click="setGrid(4)" class="p-1.5 rounded-xl hover:bg-slate-800 cursor-pointer transition flex flex-col items-center group">
-                            <div class="w-12 h-8 rounded-lg p-0.5 border grid grid-cols-2 grid-rows-2 gap-0.5" :class="gridSize === 4 ? 'border-laravel-500 bg-laravel-500/20' : 'border-slate-800 bg-slate-950 group-hover:border-slate-600'">
-                                <div class="rounded-xs transition" :class="gridSize === 4 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs transition" :class="gridSize === 4 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs transition" :class="gridSize === 4 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs transition" :class="gridSize === 4 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                            </div>
-                            <span class="text-[11px] font-mono mt-1 font-semibold" :class="gridSize === 4 ? 'text-laravel-400 font-bold' : 'text-slate-400'">4</span>
-                        </div>
-
-                        <!-- Layout 6 -->
-                        <div @click="setGrid(6)" class="p-1.5 rounded-xl hover:bg-slate-800 cursor-pointer transition flex flex-col items-center group">
-                            <div class="w-12 h-8 rounded-lg p-0.5 border grid grid-cols-3 grid-rows-3 gap-0.5" :class="gridSize === 6 ? 'border-laravel-500 bg-laravel-500/20' : 'border-slate-800 bg-slate-950 group-hover:border-slate-600'">
-                                <div class="col-span-2 row-span-2 rounded-xs" :class="gridSize === 6 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs" :class="gridSize === 6 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs" :class="gridSize === 6 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs" :class="gridSize === 6 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs" :class="gridSize === 6 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs" :class="gridSize === 6 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                            </div>
-                            <span class="text-[11px] font-mono mt-1 font-semibold" :class="gridSize === 6 ? 'text-laravel-400 font-bold' : 'text-slate-400'">6</span>
-                        </div>
-
-                        <!-- Layout 7 -->
-                        <div @click="setGrid(7)" class="p-1.5 rounded-xl hover:bg-slate-800 cursor-pointer transition flex flex-col items-center group">
-                            <div class="w-12 h-8 rounded-lg p-0.5 border grid grid-cols-4 grid-rows-4 gap-0.5" :class="gridSize === 7 ? 'border-laravel-500 bg-laravel-500/20' : 'border-slate-800 bg-slate-950 group-hover:border-slate-600'">
-                                <div class="col-span-3 row-span-3 rounded-xs" :class="gridSize === 7 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs" :class="gridSize === 7 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs" :class="gridSize === 7 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs" :class="gridSize === 7 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs" :class="gridSize === 7 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs" :class="gridSize === 7 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <div class="rounded-xs" :class="gridSize === 7 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                            </div>
-                            <span class="text-[11px] font-mono mt-1 font-semibold" :class="gridSize === 7 ? 'text-laravel-400 font-bold' : 'text-slate-400'">7</span>
-                        </div>
-
-                        <!-- Layout 9 -->
-                        <div @click="setGrid(9)" class="p-1.5 rounded-xl hover:bg-slate-800 cursor-pointer transition flex flex-col items-center group">
-                            <div class="w-12 h-8 rounded-lg p-0.5 border grid grid-cols-3 grid-rows-3 gap-0.5" :class="gridSize === 9 ? 'border-laravel-500 bg-laravel-500/20' : 'border-slate-800 bg-slate-950 group-hover:border-slate-600'">
-                                <template x-for="i in 9" :key="i">
-                                    <div class="rounded-xs" :class="gridSize === 9 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                </template>
-                            </div>
-                            <span class="text-[11px] font-mono mt-1 font-semibold" :class="gridSize === 9 ? 'text-laravel-400 font-bold' : 'text-slate-400'">9</span>
-                        </div>
-
-                        <!-- Layout 10 -->
-                        <div @click="setGrid(10)" class="p-1.5 rounded-xl hover:bg-slate-800 cursor-pointer transition flex flex-col items-center group">
-                            <div class="w-12 h-8 rounded-lg p-0.5 border grid grid-cols-4 grid-rows-4 gap-0.5" :class="gridSize === 10 ? 'border-laravel-500 bg-laravel-500/20' : 'border-slate-800 bg-slate-950 group-hover:border-slate-600'">
-                                <div class="col-span-2 row-span-2 rounded-xs" :class="gridSize === 10 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <template x-for="i in 9" :key="i">
-                                    <div class="rounded-xs" :class="gridSize === 10 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                </template>
-                            </div>
-                            <span class="text-[11px] font-mono mt-1 font-semibold" :class="gridSize === 10 ? 'text-laravel-400 font-bold' : 'text-slate-400'">10</span>
-                        </div>
-
-                        <!-- Layout 13 -->
-                        <div @click="setGrid(13)" class="p-1.5 rounded-xl hover:bg-slate-800 cursor-pointer transition flex flex-col items-center group">
-                            <div class="w-12 h-8 rounded-lg p-0.5 border grid grid-cols-4 grid-rows-4 gap-0.5" :class="gridSize === 13 ? 'border-laravel-500 bg-laravel-500/20' : 'border-slate-800 bg-slate-950 group-hover:border-slate-600'">
-                                <div class="col-span-2 row-span-2 rounded-xs" :class="gridSize === 13 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                <template x-for="i in 12" :key="i">
-                                    <div class="rounded-xs" :class="gridSize === 13 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                </template>
-                            </div>
-                            <span class="text-[11px] font-mono mt-1 font-semibold" :class="gridSize === 13 ? 'text-laravel-400 font-bold' : 'text-slate-400'">13</span>
-                        </div>
-
-                        <!-- Layout 16 -->
-                        <div @click="setGrid(16)" class="p-1.5 rounded-xl hover:bg-slate-800 cursor-pointer transition flex flex-col items-center group">
-                            <div class="w-12 h-8 rounded-lg p-0.5 border grid grid-cols-4 grid-rows-4 gap-0.5" :class="gridSize === 16 ? 'border-laravel-500 bg-laravel-500/20' : 'border-slate-800 bg-slate-950 group-hover:border-slate-600'">
-                                <template x-for="i in 16" :key="i">
-                                    <div class="rounded-xs" :class="gridSize === 16 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                </template>
-                            </div>
-                            <span class="text-[11px] font-mono mt-1 font-semibold" :class="gridSize === 16 ? 'text-laravel-400 font-bold' : 'text-slate-400'">16</span>
-                        </div>
-
-                        <!-- Layout 25 -->
-                        <div @click="setGrid(25)" class="p-1.5 rounded-xl hover:bg-slate-800 cursor-pointer transition flex flex-col items-center group">
-                            <div class="w-12 h-8 rounded-lg p-0.5 border grid grid-cols-5 grid-rows-5 gap-0.5" :class="gridSize === 25 ? 'border-laravel-500 bg-laravel-500/20' : 'border-slate-800 bg-slate-950 group-hover:border-slate-600'">
-                                <template x-for="i in 25" :key="i">
-                                    <div class="rounded-xs" :class="gridSize === 25 ? 'bg-laravel-500' : 'bg-slate-700 group-hover:bg-slate-500'"></div>
-                                </template>
-                            </div>
-                            <span class="text-[11px] font-mono mt-1 font-semibold" :class="gridSize === 25 ? 'text-laravel-400 font-bold' : 'text-slate-400'">25</span>
-                        </div>
-
-                    </div>
-                </div>
-
+                {% endfor %}
             </div>
         </div>
-
-    </div>
+    </section>
 </div>
-
 <script>
 document.addEventListener('alpine:init', () => {
     Alpine.data('banggaXvrMonitor', () => ({
-        sidebarOpen: true,
+        sidebarOpen: window.innerWidth >= 768,
+        zoomSlot: null,
         gridSize: 4,
         slots: Array(4).fill(null),
         selectedSlot: 0,
@@ -493,18 +139,21 @@ document.addEventListener('alpine:init', () => {
         showIosInstallHint: false,
         showPwaInstallBtn: false,
         deferredPwaPrompt: null,
-        
+
         allCameras: [
             {% for camera in cameras %}
-            { id: {{ camera.id }}, name: '{{ camera.name|replace("'", "\\'") }}', groupId: '{{ camera.group_id or "all" }}' },
+            { id: {{ camera.id }}, name: {{ camera.name|tojson }}, groupId: {{ camera.group_id|tojson }} },
             {% endfor %}
         ],
         filteredCameras: [],
         cameraStatuses: {},
 
         init() {
+            for (const field of ['searchQuery', 'selectedGroup', 'filterMode']) {
+                this.$watch(field, () => this.filterCameras());
+            }
             this.filterCameras();
-            
+
             let activeId = {{ active_cam_id or 'null' }};
             if (activeId) {
                 let target = this.allCameras.find(c => c.id === activeId);
@@ -512,14 +161,9 @@ document.addEventListener('alpine:init', () => {
             } else if (this.allCameras.length > 0) {
                 this.slots[0] = { id: this.allCameras[0].id, name: this.allCameras[0].name };
             }
-            
+
             this.fetchStatuses();
             setInterval(() => this.fetchStatuses(), 3000);
-
-            // Responsive: default collapse sidebar on mobile devices (iPhone / Android) for maximum viewport
-            if (window.innerWidth < 768) {
-                this.sidebarOpen = false;
-            }
 
             // Check PWA Installation state
             const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -542,7 +186,7 @@ document.addEventListener('alpine:init', () => {
                 this.showPwaInstallBtn = false;
                 this.showIosInstallHint = false;
             });
-            
+
             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
         },
 
@@ -552,7 +196,7 @@ document.addEventListener('alpine:init', () => {
                 list = list.filter(c => c.groupId == this.selectedGroup);
             }
             if (this.searchQuery.trim() !== '') {
-                const q = this.searchQuery.toLowerCase();
+                const q = this.searchQuery.trim().toLowerCase();
                 list = list.filter(c => c.name.toLowerCase().includes(q));
             }
             if (this.filterMode === 'active') {
@@ -565,15 +209,22 @@ document.addEventListener('alpine:init', () => {
         async fetchStatuses() {
             try {
                 const res = await fetch('/api/camera_statuses');
+                if (!res.ok) throw new Error();
                 const data = await res.json();
                 this.cameraStatuses = data;
-            } catch (e) {}
+            } catch {
+                this.cameraStatuses = {};
+            }
+            if (this.filterMode === 'active') this.filterCameras();
         },
 
         cameraStatus(id) {
             const st = this.cameraStatuses[id];
             if (st && st.includes('Live')) return 'Live';
-            return 'Standby';
+            if (st === 'Error') return 'Error';
+            if (st === 'Stopped') return 'Terhenti';
+            if (st && st.includes('onnecting')) return 'Koneksi…';
+            return st ? 'Siaga' : '–';
         },
 
         isCameraActive(id) {
@@ -586,6 +237,8 @@ document.addEventListener('alpine:init', () => {
         },
 
         assignToActiveSlot(camera) {
+            if (window.innerWidth < 768) this.sidebarOpen = false;
+            this.zoomSlot = null;
             this.slots[this.selectedSlot] = { id: camera.id, name: camera.name };
             if (this.selectedSlot < this.gridSize - 1) {
                 this.selectedSlot++;
@@ -602,9 +255,11 @@ document.addEventListener('alpine:init', () => {
 
         closeSlot(index) {
             this.slots[index] = null;
+            if (this.zoomSlot === index) this.zoomSlot = null;
         },
 
         setGrid(size) {
+            this.zoomSlot = null;
             this.gridSize = size;
             this.showGridMenu = false;
             let newSlots = Array(size).fill(null);
@@ -616,20 +271,6 @@ document.addEventListener('alpine:init', () => {
             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
         },
 
-        gridClass() {
-            if (this.gridSize === 1) return 'grid-cols-1 grid-rows-1';
-            if (this.gridSize === 2) return 'grid-cols-2 grid-rows-1';
-            if (this.gridSize === 4) return 'grid-cols-2 grid-rows-2';
-            if (this.gridSize === 6) return 'grid-cols-3 grid-rows-3';
-            if (this.gridSize === 7) return 'grid-cols-4 grid-rows-4';
-            if (this.gridSize === 9) return 'grid-cols-3 grid-rows-3';
-            if (this.gridSize === 10) return 'grid-cols-4 grid-rows-4';
-            if (this.gridSize === 13) return 'grid-cols-4 grid-rows-4';
-            if (this.gridSize === 16) return 'grid-cols-4 grid-rows-4';
-            if (this.gridSize === 25) return 'grid-cols-5 grid-rows-5';
-            return 'grid-cols-2 grid-rows-2';
-        },
-
         togglePlayAll() {
             this.isPlaying = !this.isPlaying;
         },
@@ -639,11 +280,11 @@ document.addEventListener('alpine:init', () => {
         },
 
         toggleDigitalZoom() {
-            alert('Digital Zoom aktif: Gunakan scroll mouse pada kamera untuk memperbesar (zoom in/out).');
+            this.zoomSlot = this.zoomSlot === this.selectedSlot ? null : this.selectedSlot;
         },
 
         toggleSlotFullscreen(index) {
-            const els = document.querySelectorAll('.grid > div');
+            const els = document.querySelectorAll('.video-wall > .tile');
             if (els[index]) {
                 if (!document.fullscreenElement) {
                     els[index].requestFullscreen().catch(err => alert(err.message));

@@ -6,3 +6,4 @@ onvif-zeep
 requests
 Flask-Login
 gunicorn
+cryptography>=43

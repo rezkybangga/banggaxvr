@@ -23,7 +23,28 @@
         </div>
     </div>
 
-    <!-- Adopt NVR / DVR Multi-Channel Modal -->
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+    <p role="alert" class="p-3 mb-4 rounded-xl text-sm {{ 'bg-rose-50 text-rose-800' if category == 'error' else 'bg-indigo-50 text-indigo-900' }}">{{ message }}</p>
+    {% endfor %}
+    {% for device in spc_devices %}
+    <section class="flex items-center justify-between flex-wrap gap-3 mb-4 p-4 rounded-xl bg-white border border-slate-200">
+        <div class="text-sm">
+            <strong>SPC · {{ device.name }}</strong>
+            {% if device.cloud_hint %}<span class="ml-2 text-slate-500">Cloud ID {{ device.cloud_hint }}</span>{% endif %}
+            <p class="text-xs text-slate-500 mt-1">
+                {% if device.channels %}LAN {{ device.mode|upper }} · {{ device.channels|length }} kanal terdaftar
+                {% elif device.mode == 'cloud' %}Data P2P lokal · {{ device.channel_count }} kanal · Cloud belum diverifikasi
+                {% else %}Tidak ada kanal{% endif %}
+            </p>
+        </div>
+        {% if not device.channels %}
+        <form action="/api/spc/{{ device.id }}/remove" method="post" onsubmit="return confirm('Hapus data SPC lokal ini?')">
+            <button class="text-rose-700 text-xs font-semibold">Hapus data lokal</button>
+        </form>
+        {% endif %}
+    </section>
+    {% endfor %}
+    <!-- Tambah NVR / DVR Modal -->
     <div x-show="showNvrModal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4" style="display: none;">
         <div @click.away="showNvrModal = false" class="bg-slate-900/95 border border-purple-500/40 w-full max-w-xl p-6 sm:p-7 rounded-3xl shadow-2xl shadow-black/90 relative overflow-hidden max-h-[92vh] overflow-y-auto ring-1 ring-white/10">
             <!-- Glow effect -->
@@ -36,9 +57,9 @@
                     </div>
                     <div>
                         <h3 class="text-lg font-extrabold text-white flex items-center gap-2">
-                            Adopt NVR / DVR Multi-Channel
+                            Tambah NVR / DVR
                         </h3>
-                        <p class="text-xs text-slate-400 mt-0.5">Daftarkan seluruh channel video sekaligus dari NVR / DVR</p>
+                        <p class="text-xs text-slate-400 mt-0.5">Pilih merek dan metode koneksi perangkat.</p>
                     </div>
                 </div>
                 <button @click="showNvrModal = false" class="text-slate-400 hover:text-rose-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
@@ -47,9 +68,66 @@
             <form action="/api/nvr/adopt" method="POST" class="space-y-4 relative z-10">
                 <div>
                     <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Nama Perangkat / Lokasi NVR</label>
-                    <input type="text" name="name" x-model="nvrData.name" required class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm" placeholder="Contoh: NVR Hikvision Gudang Utama">
+                    <input type="text" name="name" x-model="nvrData.name" required :maxlength="spc ? 85 : 90" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm" placeholder="Contoh: NVR Gedung Utama">
                 </div>
 
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Brand / Protokol NVR</label>
+                        <select name="brand" :value="nvrData.brand" @change="resetNvrConnection($event.target.value)" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm">
+                            <option value="hikvision">Hikvision / Ezviz NVR</option>
+                            <option value="dahua">Dahua / Imou NVR</option>
+                            <option value="xiongmai">Xiongmai / XM / Netip DVR</option>
+                            <option value="uniview">Uniview (UNV) NVR</option>
+                            <option value="spc">SPC NVR / DVR</option>
+                            <option value="generic">Generic / Tiandy / TVT / ONVIF</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Jumlah Channel Kamera</label>
+                        <select name="channel_count" x-model.number="nvrData.channel_count" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm font-bold">
+                            <option x-show="spc" value="1">1 Channel</option>
+                            <option value="4">4 Channel (CH 01 - CH 04)</option>
+                            <option value="8">8 Channel (CH 01 - CH 08)</option>
+                            <option value="16">16 Channel (CH 01 - CH 16)</option>
+                            <option value="32">32 Channel (CH 01 - CH 32)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <fieldset x-show="spc" :disabled="!spc" class="space-y-3 p-4 bg-indigo-50 border border-indigo-100 rounded-xl text-sm">
+                    <label class="block font-semibold">Metode SPC
+                        <select name="spc_mode" x-model="nvrData.mode" @change="nvrData.port = $event.target.value === 'onvif' ? 80 : 554"
+                                class="block w-full mt-1 border p-2 rounded-lg">
+                            <option value="cloud">Simpan data P2P saja</option>
+                            <option value="onvif">Video LAN · ONVIF</option>
+                            <option value="rtsp">Video LAN · RTSP manual</option>
+                        </select>
+                    </label>
+                    <p class="text-xs leading-relaxed text-indigo-900" x-show="cloudOnly">Cloud ID dan kode disimpan terenkripsi di server. Belum ada koneksi ke cloud SPC. Untuk melihat video, pilih metode LAN dan isi kembali pasangan data yang sama.</p>
+                    <p class="text-xs leading-relaxed text-indigo-900" x-show="!cloudOnly">Data P2P opsional. Untuk menghubungkan perangkat yang sudah terdaftar, isi Cloud ID dan kode yang sama. Gunakan akun baca NVR untuk video.</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label>Cloud ID SPC
+                            <input name="spc_cloud_id" x-model="nvrData.cloud" :required="cloudOnly || !!nvrData.verify"
+                                   maxlength="80" autocomplete="off" placeholder="Menu P2P" class="block w-full border rounded-lg p-2 mt-1">
+                        </label>
+                        <label>Kode verifikasi P2P
+                            <input type="password" name="spc_verification" x-model="nvrData.verify" :required="cloudOnly || !!nvrData.cloud"
+                                   maxlength="80" autocomplete="new-password" placeholder="Verification code" class="block w-full border rounded-lg p-2 mt-1">
+                        </label>
+                    </div>
+                    <p class="text-xs" x-show="nvrData.mode === 'onvif'">Masukkan port layanan ONVIF pada NVR. Kanal mengikuti urutan sumber video yang dilaporkan perangkat. Coba satu kanal dahulu.</p>
+                    <fieldset x-show="nvrData.mode === 'rtsp'" :disabled="nvrData.mode !== 'rtsp'" class="space-y-2">
+                        <label class="block">Path RTSP utama
+                            <input name="spc_path" x-model="nvrData.path" required class="block w-full p-2 border rounded-lg" placeholder="Path sesuai manual NVR">
+                        </label>
+                        <label class="block">Path sub-stream (opsional)
+                            <input name="spc_sub" x-model="nvrData.sub" class="block w-full p-2 border rounded-lg">
+                        </label>
+                        <p class="text-xs">Masukkan bagian setelah IP dan port, mulai dengan /. Gunakan {ch} untuk nomor kanal 1, 2, dan seterusnya. Jangan sertakan akun atau sandi.</p>
+                    </fieldset>
+                </fieldset>
+                <fieldset x-show="!spc" :disabled="spc">
                 <!-- Serial Number NVR / DVR -->
                 <div>
                     <div class="flex items-center justify-between mb-1.5 ml-0.5">
@@ -62,36 +140,16 @@
                     <input type="text" name="serial_number" x-model="nvrData.serial_number" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white font-mono text-sm tracking-wider" placeholder="Contoh: DS-7608NI-K2-8P-SN123456 atau DH-NVR4108">
                 </div>
 
+                </fieldset>
+                <fieldset x-show="!cloudOnly" :disabled="cloudOnly" class="space-y-4">
                 <div class="grid grid-cols-3 gap-3">
                     <div class="col-span-2">
                         <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">IP Address NVR / DVR</label>
                         <input type="text" name="ip" x-model="nvrData.ip" required class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white font-mono text-sm" placeholder="192.168.1.100">
                     </div>
                     <div>
-                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Port RTSP</label>
+                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5" x-text="spc && nvrData.mode === 'onvif' ? 'Port ONVIF' : 'Port RTSP'"></label>
                         <input type="number" name="port" x-model="nvrData.port" required class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white font-mono text-sm" placeholder="554">
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-2 gap-3">
-                    <div>
-                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Brand / Protokol NVR</label>
-                        <select name="brand" x-model="nvrData.brand" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm">
-                            <option value="hikvision">Hikvision / Ezviz NVR</option>
-                            <option value="dahua">Dahua / Imou NVR</option>
-                            <option value="xiongmai">Xiongmai / XM / Netip DVR</option>
-                            <option value="uniview">Uniview (UNV) NVR</option>
-                            <option value="generic">Generic / Tiandy / TVT / ONVIF</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Jumlah Channel Kamera</label>
-                        <select name="channel_count" x-model.number="nvrData.channel_count" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm font-bold">
-                            <option value="4">4 Channel (CH 01 - CH 04)</option>
-                            <option value="8">8 Channel (CH 01 - CH 08)</option>
-                            <option value="16">16 Channel (CH 01 - CH 16)</option>
-                            <option value="32">32 Channel (CH 01 - CH 32)</option>
-                        </select>
                     </div>
                 </div>
 
@@ -102,13 +160,13 @@
                     </div>
                     <div class="col-span-2">
                         <label class="block text-xs font-bold uppercase tracking-wider mb-1.5 ml-0.5 text-amber-400 flex items-center justify-between">
-                            <span>Password / Verif Code NVR</span>
-                            <span class="text-[10px] text-slate-400 font-normal">Password admin</span>
+                            <span x-text="spc ? 'Kata sandi NVR' : 'Password / Verif Code NVR'"></span>
+                            <span class="text-[10px] text-slate-400 font-normal" x-show="!spc">Password admin</span>
                         </label>
                         <div class="relative">
-                            <input :type="showNvrPass ? 'text' : 'password'" name="code" x-model="nvrData.code" required 
+                            <input :type="showNvrPass ? 'text' : 'password'" name="code" x-model="nvrData.code" required autocomplete="new-password"
                                    class="w-full p-2.5 bg-black/70 border border-amber-500/40 focus:border-amber-400 rounded-xl text-amber-300 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20" 
-                                   placeholder="Password admin NVR / Verif Code">
+                                   placeholder="Kata sandi NVR">
                             <button type="button" @click="showNvrPass = !showNvrPass" class="absolute right-3 top-3 text-slate-400 hover:text-white">
                                 <i :data-lucide="showNvrPass ? 'eye-off' : 'eye'" class="w-4 h-4"></i>
                             </button>
@@ -126,7 +184,7 @@
                     </select>
                 </div>
 
-                <!-- Preview Channels Generated -->
+                <div x-show="!spc || nvrData.mode === 'rtsp'">
                 <div class="p-3.5 bg-black/60 border border-slate-800 rounded-2xl space-y-2">
                     <div class="text-[11px] font-bold text-purple-300 flex items-center justify-between">
                         <span class="flex items-center gap-1.5"><i data-lucide="list-ordered" class="w-3.5 h-3.5 text-purple-400"></i> Preview Channel Otomatis:</span>
@@ -145,6 +203,7 @@
                     </div>
                 </div>
 
+                </div>
                 <div>
                     <label class="flex items-center gap-3 p-3.5 bg-black/40 border border-slate-800 rounded-xl cursor-pointer hover:bg-slate-800/40 transition">
                         <input type="checkbox" name="is_recording" value="1" class="w-4 h-4 text-purple-600 bg-transparent border-slate-700 rounded focus:ring-purple-500">
@@ -155,10 +214,11 @@
                     </label>
                 </div>
 
+                </fieldset>
                 <div class="pt-3 flex justify-end gap-2.5 border-t border-slate-800">
                     <button type="button" @click="showNvrModal = false" class="px-4 py-2 rounded-xl font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition">Batal</button>
                     <button type="submit" class="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white px-5 py-2.5 rounded-xl font-bold text-xs shadow-lg shadow-purple-500/25 flex items-center gap-2 transition">
-                        <i data-lucide="server" class="w-4 h-4"></i> Adopt Semua Channel Sekarang
+                        <i data-lucide="server" class="w-4 h-4"></i> <span x-text="cloudOnly ? 'Simpan data SPC' : 'Tambahkan kanal'"></span>
                     </button>
                 </div>
             </form>
@@ -592,9 +652,11 @@
                         </span>
                     </td>
                     <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                        {% if camera.cloud_brand != 'SPC NVR' %}
                         <button @click="openEditModal({{ camera.id }}, '{{ camera.name|replace("'", "\\'") }}', '{{ camera.stream_url|replace("'", "\\'") }}', '{{ (camera.sub_stream_url or "")|replace("'", "\\'") }}', '{{ camera.group_id or "" }}', {{ 'true' if camera.is_recording else 'false' }}, '{{ (camera.serial_number or "")|replace("'", "\\'") }}')" class="text-slate-400 hover:text-white hover:bg-slate-800 p-2 rounded-lg transition" title="Edit Kamera">
                             <i data-lucide="edit-3" class="w-4 h-4"></i>
                         </button>
+                        {% endif %}
                         <form action="/api/camera/delete/{{ camera.id }}" method="POST" class="inline" onsubmit="return confirm('Apakah Anda yakin ingin menghapus kamera ini?');">
                             <button type="submit" class="text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 p-2 rounded-lg transition" title="Hapus Kamera">
                                 <i data-lucide="trash-2" class="w-4 h-4"></i>
@@ -616,6 +678,14 @@ document.addEventListener('alpine:init', () => {
         showModal: false,
         showAdoptModal: false,
         showNvrModal: false,
+        get spc() { return this.nvrData.brand === 'spc'; },
+        get cloudOnly() { return this.spc && this.nvrData.mode === 'cloud'; },
+        resetNvrConnection(brand) {
+            if (!this.spc && brand !== 'spc') { this.nvrData.brand = brand; return; }
+            Object.assign(this.nvrData, {brand, mode:'cloud', cloud:'', verify:'', path:'', sub:'',
+                user:brand === 'spc' ? '' : 'admin', code:'', port:554, ip:'', channel_count:brand === 'spc' ? 1 : 4});
+            this.showNvrPass = false;
+        },
         showScannerBox: false,
         showPass: false,
         showNvrPass: false,
@@ -637,6 +707,7 @@ document.addEventListener('alpine:init', () => {
             code: ''
         },
         nvrData: {
+            mode:'cloud', cloud:'', verify:'', path:'', sub:'',
             name: '',
             ip: '',
             port: 554,
@@ -798,6 +869,7 @@ document.addEventListener('alpine:init', () => {
                 else if (b.includes('xm') || b.includes('xiongmai')) brand = 'xiongmai';
             }
             this.nvrData = {
+                mode:'cloud', cloud:'', verify:'', path:'', sub:'',
                 name: dev ? (dev.brand.split('/')[0].trim() + ' NVR (' + ip + ')') : 'NVR Utama',
                 ip: ip,
                 port: 554,
@@ -815,11 +887,12 @@ document.addEventListener('alpine:init', () => {
 
         getNvrPreviewUrl(ch) {
             let user = this.nvrData.user || 'admin';
-            let code = this.nvrData.code || '******';
+            let code = '******';
             let ip = this.nvrData.ip || '192.168.1.100';
             let port = this.nvrData.port || 554;
             let brand = this.nvrData.brand;
 
+            if (brand === 'spc') return 'rtsp://' + ip + ':' + port + (this.nvrData.path || '/…').replaceAll('{ch}', ch);
             if (brand === 'hikvision') return `rtsp://${user}:${code}@${ip}:${port}/Streaming/Channels/${ch}01`;
             if (brand === 'dahua') return `rtsp://${user}:${code}@${ip}:${port}/cam/realmonitor?channel=${ch}&subtype=0`;
             if (brand === 'xiongmai') return `rtsp://${user}:${code}@${ip}:${port}/user=${user}_channel=${ch}_stream=0.sdp`;

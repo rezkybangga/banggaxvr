@@ -6,6 +6,7 @@ from flask import Flask, render_template, request, redirect, url_for, Response, 
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from models import db, User, Camera, IncidentLog, CameraGroup, FloorPlan, SystemSetting, CloudAccount
 from engine.recorder import EngineManager
+from models import SpcRecorder, SpcChannel
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
@@ -264,7 +265,20 @@ def delete_camera_group(id):
 def cameras():
     cameras = Camera.query.all()
     groups = CameraGroup.query.all()
-    return render_template('cameras.html', cameras=cameras, groups=groups)
+    return render_template('cameras.html', cameras=cameras, groups=groups,
+                           spc_devices=SpcRecorder.query.all())
+
+
+@app.post('/api/spc/<int:id>/remove')
+def remove_spc(id):
+    if current_user.role != 'admin':
+        return 'Forbidden', 403
+    device = SpcRecorder.query.get_or_404(id)
+    if device.channels:
+        return 'Hapus kanal SPC terlebih dahulu.', 409
+    db.session.delete(device)
+    db.session.commit()
+    return redirect(url_for('cameras'))
 
 @app.route('/api/camera/add', methods=['POST'])
 def add_camera():
@@ -301,12 +315,18 @@ def add_camera():
 def delete_camera(id):
     cam = Camera.query.get_or_404(id)
     engine_manager.stop_camera(cam.id)
+    link = db.session.get(SpcChannel, id)
+    if link:
+        db.session.delete(link)
+        db.session.flush()
     db.session.delete(cam)
     db.session.commit()
     return redirect(url_for('cameras'))
 
 @app.route('/api/camera/edit/<int:id>', methods=['POST'])
 def edit_camera(id):
+    if db.session.get(SpcChannel, id):
+        return 'Kanal ini dikelola melalui NVR SPC.', 409
     cam = Camera.query.get_or_404(id)
     cam.name = request.form['name'].strip()
     cam.stream_url = request.form['stream_url'].strip()
@@ -380,6 +400,11 @@ def adopt_camera():
 
 @app.route('/api/nvr/adopt', methods=['POST'])
 def adopt_nvr():
+    if request.form.get('brand', '').strip().lower() == 'spc':
+        if current_user.role != 'admin':
+            return 'Forbidden', 403
+        from engine.spc import register
+        return register(request.form, engine_manager)
     name = request.form.get('name', 'NVR').strip()
     ip = request.form.get('ip', '').strip()
     port = request.form.get('port', '554').strip() or '554'

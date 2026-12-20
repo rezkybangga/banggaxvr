@@ -19,3 +19,4 @@ __pycache__/
 !/models.py
 /*.bat
 !/smoke_pilot.py
+/instance/

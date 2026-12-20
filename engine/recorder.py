@@ -385,6 +385,14 @@ class EngineManager:
                 is_recording = bool(cam.is_recording)
                 stream_url = cam.stream_url
                 sub_stream_url = cam.sub_stream_url
+                is_spc = cam.cloud_brand == 'SPC NVR' and stream_url.startswith('spc://')
+                if is_spc:
+                    from engine.spc import stream_urls
+                    try:
+                        stream_url, sub_stream_url = stream_urls(cam)
+                    except Exception:
+                        self.statuses[camera_id] = 'Error'
+                        return
 
             if is_recording:
                 os.makedirs(cam_dir, exist_ok=True)

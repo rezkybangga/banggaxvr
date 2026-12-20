@@ -73,3 +73,22 @@ class CloudAccount(db.Model):
     last_sync = db.Column(db.DateTime, nullable=True)
     sync_count = db.Column(db.Integer, default=0)
     status_message = db.Column(db.String(255), default='Siap Sinkronisasi')
+
+
+class SpcRecorder(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    fingerprint = db.Column(db.String(64), unique=True, nullable=False)
+    name = db.Column(db.String(85), nullable=False)
+    cloud_hint = db.Column(db.String(12), nullable=False)
+    credentials = db.Column(db.LargeBinary, nullable=False)
+    mode = db.Column(db.String(12), nullable=False)
+    channel_count = db.Column(db.Integer, nullable=False)
+    channels = db.relationship('SpcChannel', back_populates='recorder')
+
+
+class SpcChannel(db.Model):
+    camera_id = db.Column(db.Integer, db.ForeignKey('camera.id'), primary_key=True)
+    recorder_id = db.Column(db.Integer, db.ForeignKey('spc_recorder.id'), nullable=False)
+    position = db.Column(db.Integer, nullable=False)
+    recorder = db.relationship('SpcRecorder', back_populates='channels')
+    __table_args__ = (db.UniqueConstraint('recorder_id', 'position'),)

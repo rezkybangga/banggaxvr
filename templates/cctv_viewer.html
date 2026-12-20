@@ -42,7 +42,6 @@
                         <div class="line">
                             <span class="status" :class="{live: cameraStatus(camera.id) === 'Live'}" x-text="cameraStatus(camera.id)"></span>
                             <button @click="openCameraInfo(camera)" title="Info perangkat"><i data-lucide="info"></i></button>
-                            <a :href="'/playback?cam_id=' + camera.id" title="Putar rekaman"><i data-lucide="history"></i></a>
                         </div>
                     </div>
                 </div>
@@ -136,10 +135,8 @@
             <button class="primary" @click="togglePlayAll()" :title="isPlaying ? 'Jeda tayangan' : 'Putar tayangan'">
                 <span x-show="isPlaying"><i data-lucide="pause"></i></span><span x-show="!isPlaying"><i data-lucide="play"></i></span>
             </button>
-            <a href="/playback" title="Pemutaran video"><i data-lucide="history"></i><span class="wide">Rekaman</span></a>
             {% if current_user.role == 'admin' %}
             <a href="/resource-nuvra" target="_blank" rel="noopener" title="Resource Nuvra"><i data-lucide="cpu"></i></a>
-            <a href="/storage-settings" title="Penyimpanan lokal, cloud, dan NAS"><i data-lucide="hard-drive"></i></a>
             {% endif %}
             <button @click="isMuted = !isMuted" :title="isMuted ? 'Nyalakan audio' : 'Bisukan audio'">
                 <span x-show="isMuted"><i data-lucide="volume-x"></i></span><span x-show="!isMuted"><i data-lucide="volume-2"></i></span>

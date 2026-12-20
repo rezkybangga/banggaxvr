@@ -16,16 +16,14 @@
             if (!response.ok) throw Error();
             const status = await response.json();
             const counts = {live: 0, idle: 0, pending: 0, off: 0};
-            let recording = 0;
             cameras.forEach(el => {
                 const value = status[el.dataset.camera];
                 const [key, label] = states[value] || ['', 'Tidak diketahui'];
                 if (key) counts[key]++;
-                if (value === 'Live (Recording)') recording++;
                 el.className = 'state ' + key;
                 el.textContent = label;
             });
-            document.getElementById('recording').textContent = recording;
+            document.getElementById('live-count').textContent = counts.live;
             for (const [key, count] of Object.entries(counts)) {
                 const bar = document.getElementById(key);
                 bar.style.width = (count * 100 / cameras.length) + '%';
@@ -34,7 +32,7 @@
             updated.textContent = 'Diperbarui ' + new Date().toLocaleTimeString('id-ID');
         } catch {
             updated.textContent = 'Pembaruan gagal';
-            document.getElementById('recording').textContent = '–';
+            document.getElementById('live-count').textContent = '–';
             cameras.forEach(el => { el.className = 'state'; el.textContent = '–'; });
             document.querySelectorAll('.bar-row b').forEach(bar => bar.style.width = '0');
             document.querySelectorAll('.bar-row output').forEach(el => el.textContent = '–');

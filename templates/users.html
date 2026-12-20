@@ -8,13 +8,13 @@
         <div class="relative z-10 max-w-2xl">
             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-laravel-500/10 border border-laravel-500/20 text-laravel-400 text-xs font-bold mb-3">
                 <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
-                <span>Role-Based Access Control</span>
+                <span>Hak Akses</span>
             </div>
             <h2 class="text-2xl md:text-3xl font-extrabold mb-2 tracking-tight text-white flex items-center gap-3">
-                User & Mobile Privilege Management
+                Manajemen Pengguna
             </h2>
             <p class="text-slate-400 text-sm leading-relaxed">
-                Kelola hak akses pengguna sistem BanggaXVR. Tersedia hak akses versi Desktop (Administrator & View Only) serta hak akses murni versi Mobile (Administrator Mobile & View Only Mobile untuk Android & iPhone).
+                Administrator mengelola sistem. Operator hanya dapat memantau kamera melalui CCTV Viewer.
             </p>
         </div>
         <div class="relative z-10 shrink-0">
@@ -33,7 +33,6 @@
             <!-- Role Badge Banner (Top edge) -->
             <div class="absolute top-0 right-0 left-0 h-1.5 bg-gradient-to-r 
                 {% if user.role == 'admin' %}from-orange-500 to-red-500
-                {% elif user.role == 'mobile_viewer' %}from-purple-500 to-indigo-500
                 {% else %}from-blue-500 to-cyan-500{% endif %}"></div>
             
             <div class="flex items-start gap-4 mb-5 mt-2">
@@ -41,7 +40,6 @@
                 <div class="relative shrink-0">
                     <div class="w-14 h-14 rounded-2xl bg-gradient-to-br 
                         {% if user.role == 'admin' %}from-orange-500 to-red-600 shadow-orange-500/25
-                        {% elif user.role == 'mobile_viewer' %}from-purple-500 to-indigo-700 shadow-purple-500/25
                         {% else %}from-blue-600 to-cyan-700 shadow-blue-500/25{% endif %} 
                         text-white flex items-center justify-center text-2xl font-black shadow-lg border border-white/10 font-mono">
                         {{ user.username[0] | upper }}
@@ -56,13 +54,9 @@
                             <div class="bg-orange-500/10 text-orange-400 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 border border-orange-500/20">
                                 <i data-lucide="crown" class="w-3.5 h-3.5"></i> Administrator (Full)
                             </div>
-                        {% elif user.role == 'mobile_viewer' %}
-                            <div class="bg-purple-500/10 text-purple-400 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 border border-purple-500/20">
-                                <i data-lucide="smartphone" class="w-3.5 h-3.5"></i> View Only Mobile
-                            </div>
                         {% else %}
                             <div class="bg-blue-500/10 text-blue-400 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 border border-blue-500/20">
-                                <i data-lucide="monitor" class="w-3.5 h-3.5"></i> Operator Desktop
+                                <i data-lucide="monitor" class="w-3.5 h-3.5"></i> Operator
                             </div>
                         {% endif %}
                     </div>
@@ -78,11 +72,7 @@
                 <div class="flex justify-between items-center text-slate-400">
                     <span class="flex items-center gap-1.5"><i data-lucide="layout" class="w-3.5 h-3.5"></i> Tampilan Utama</span>
                     <span class="text-slate-200 font-bold">
-                        {% if user.role in ['mobile_admin', 'mobile_viewer'] %}
-                            <span class="text-emerald-400 flex items-center gap-1"><i data-lucide="smartphone" class="w-3 h-3"></i> Murni Mobile</span>
-                        {% else %}
-                            <span class="text-blue-400 flex items-center gap-1"><i data-lucide="monitor" class="w-3 h-3"></i> Web / Desktop</span>
-                        {% endif %}
+                        <span class="text-blue-400 flex items-center gap-1"><i data-lucide="monitor" class="w-3 h-3"></i> {{ 'Dashboard' if user.role == 'admin' else 'CCTV Viewer' }}</span>
                     </span>
                 </div>
             </div>
@@ -125,7 +115,7 @@
 
             <div class="text-center mt-7 mb-6">
                 <h3 class="text-xl font-extrabold text-white" x-text="editMode ? 'Update Account' : 'New User Account'"></h3>
-                <p class="text-slate-400 text-xs mt-1" x-text="editMode ? 'Perbarui username, password, atau hak akses akun ' + currentUser.username : 'Buat akun operator atau administrator baru untuk web & mobile.'"></p>
+                <p class="text-slate-400 text-xs mt-1" x-text="editMode ? 'Perbarui username, password, atau hak akses akun ' + currentUser.username : 'Buat akun operator atau administrator baru.'"></p>
             </div>
             
             <form :action="editMode ? '/api/user/edit/' + currentUser.id : '/users'" method="POST" class="space-y-4">
@@ -152,25 +142,20 @@
                     <p x-show="editMode" class="text-[11px] text-slate-500 ml-1">Biarkan kosong jika tidak ingin mengganti password.</p>
                 </div>
 
-                <!-- PRIVILEGE LEVEL: 3 ROLES (DESKTOP & VIEW ONLY MOBILE) -->
+                <!-- Hak akses -->
                 <div class="space-y-1.5">
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 ml-1">Privilege Level / Role</label>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 ml-1">Peran</label>
                     <div class="relative">
                         <i data-lucide="shield" class="w-4 h-4 absolute left-4 top-3.5 text-slate-400 pointer-events-none"></i>
-                        <select name="role" :value="currentUser.role" 
+                        <select name="role" x-model="currentUser.role"
                                 class="w-full pl-11 pr-10 py-3 bg-slate-900 border border-slate-700/80 rounded-xl appearance-none focus:outline-none focus:border-laravel-500 focus:ring-1 focus:ring-laravel-500 text-slate-100 font-bold transition cursor-pointer text-sm">
-                            <optgroup label="🖥️ Tampilan Desktop / Web" class="bg-slate-950 text-slate-300 font-bold">
-                                <option value="admin" class="bg-slate-900 text-orange-400">👑 Administrator (Akses Penuh Web & Desktop)</option>
-                                <option value="user" class="bg-slate-900 text-blue-400">👁️ Operator Desktop (View Only Monitoring)</option>
-                            </optgroup>
-                            <optgroup label="📱 Tampilan Khusus Mobile (Android & iPhone)" class="bg-slate-950 text-slate-300 font-bold">
-                                <option value="mobile_viewer" class="bg-slate-900 text-purple-400">📱 View Only Versi Mobile (Monitoring Khusus HP)</option>
-                            </optgroup>
+                            <option value="user">Operator (hanya memantau)</option>
+                            <option value="admin">Administrator (akses penuh)</option>
                         </select>
                         <i data-lucide="chevron-down" class="w-4 h-4 absolute right-4 top-3.5 text-slate-400 pointer-events-none"></i>
                     </div>
                     <p class="text-[11px] text-slate-400 ml-1">
-                        Role "View Only Versi Mobile" akan otomatis membuka antarmuka murni mobile dengan layout bergaya Imou Mobile App.
+                        Operator tidak dapat mengubah pengaturan kamera atau pengguna.
                     </p>
                 </div>
 
@@ -197,7 +182,7 @@ document.addEventListener('alpine:init', () => {
         
         openAdd() {
             this.editMode = false;
-            this.currentUser = { role: 'mobile_viewer' };
+            this.currentUser = { role: 'user' };
             this.showModal = true;
             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
         },

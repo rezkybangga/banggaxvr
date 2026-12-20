@@ -11,15 +11,15 @@
     <div class="metrics">
         {% for label, value, icon, href, tone in [
             ('Total kamera', cameras|length, 'camera', '/cameras', 'blue'),
-            ('Sedang merekam', '–' if cameras else 0, 'video', '/playback', 'green'),
+            ('Kamera live', '–' if cameras else 0, 'video', '/cctv-viewer', 'green'),
             ('Grup kamera', groups|length, 'folder-open', '/camera-groups', 'orange')] %}
         <a class="panel metric {{ tone }}" href="{{ href }}">
-            <div><h2>{{ label }}</h2><strong {% if loop.index == 2 %}id="recording"{% endif %}>{{ value }}</strong></div>
+            <div><h2>{{ label }}</h2><strong {% if loop.index == 2 %}id="live-count"{% endif %}>{{ value }}</strong></div>
             <span><i data-lucide="{{ icon }}"></i></span>
         </a>
         {% endfor %}
     </div>
-    <div class="reports">
+    <div>
         <section class="panel">
             <div class="panel-title"><h2>Status kamera</h2><small id="updated">{{ 'Memuat…' if cameras else 'Belum ada kamera' }}</small></div>
             {% for key, label in [('live','Live'), ('idle','Siaga'), ('pending','Menghubungkan'), ('off','Terhenti / error')] %}
@@ -27,16 +27,6 @@
                 <span>{{ label }}</span><div><b id="{{ key }}"></b></div><output>{{ '–' if cameras else 0 }}</output>
             </div>
             {% endfor %}
-        </section>
-        <section class="panel">
-            <div class="panel-title"><h2>Disk rekaman</h2><a href="/storage-settings">Kelola <i data-lucide="arrow-up-right"></i></a></div>
-            {% if disk %}
-            <div class="capacity">
-                <div class="ring-chart" style="--used:{{ disk.percent }}%"><strong>{{ disk.percent }}%</strong></div>
-                <div><p>Terpakai</p><b>{{ disk.used }}</b><p>Tersedia</p><b>{{ disk.free }}</b></div>
-            </div>
-            <p class="disk-total">Kapasitas total {{ disk.total }}</p>
-            {% else %}<p class="empty">Kapasitas disk tidak tersedia.</p>{% endif %}
         </section>
     </div>
     <section class="panel">
@@ -58,5 +48,5 @@
         {% endif %}
     </section>
 </div>
-{% if cameras %}<script src="/static/dashboard.js?v=1" defer></script>{% endif %}
+{% if cameras %}<script src="/static/dashboard.js?v=2" defer></script>{% endif %}
 {% endblock %}

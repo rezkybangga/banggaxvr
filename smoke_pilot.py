@@ -42,6 +42,40 @@ assert len(client.get("/api/camera_statuses", base_url=base).get_json()) == 4
 assert client.get("/", base_url=base).status_code == 200
 print("Pilot smoke check passed")
 
+from app import migrate_viewer_roles
+from werkzeug.security import generate_password_hash
+
+removed = ['/mobile', '/playback', '/storage-settings', '/floor-plans',
+           '/e-map-viewer', '/incident-logs', '/cloud-integration']
+for path in removed:
+    assert client.get(path, base_url=base).status_code == 404, path
+for path in ['/', '/users', '/cctv-viewer', '/cameras', '/camera-groups', '/resource-nuvra']:
+    page = client.get(path, base_url=base)
+    assert page.status_code == 200
+    assert all(old.encode() not in page.data for old in removed), path
+    assert b'mobile_viewer' not in page.data
+assert client.post('/users', base_url=base, data={'role':'mobile_viewer'}).status_code == 400
+assert client.post('/api/user/edit/1', base_url=base, data={'role':'mobile_admin'}).status_code == 400
+with app.app_context():
+    db.session.add(User(username='legacy', password=generate_password_hash(password), role='mobile_viewer'))
+    db.session.commit()
+    migrate_viewer_roles()
+    migrate_viewer_roles()
+    assert User.query.filter_by(username='legacy').one().role == 'user'
+    assert User.query.filter_by(username='pilot').one().role == 'admin'
+for name, target in [('legacy','/cctv-viewer'), ('pilot','/')]:
+    phone = app.test_client()
+    response = phone.post('/login', base_url=base, headers={'User-Agent':'Android Mobile'},
+                          data={'username':name, 'password':password})
+    assert response.location == target
+    if name == 'legacy':
+        assert phone.get('/users', base_url=base).location == '/cctv-viewer'
+        assert phone.get('/cctv-viewer', base_url=base).status_code == 200
+with app.app_context():
+    User.query.filter_by(username='legacy').delete()
+    db.session.commit()
+print("Navigation and role check passed")
+
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from models import SpcChannel, SpcRecorder, CameraGroup, SpcGroup

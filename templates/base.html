@@ -78,9 +78,9 @@
 <body class="antialiased {{ 'min-h-screen flex' if viewer else 'admin' }}">
     {% if not viewer %}
     {% set sections = [
-        ('Monitoring', [('/', 'layout-dashboard', 'Dashboard'), ('/cctv-viewer','monitor-play','CCTV Multi-Viewer'), ('/mobile','smartphone','Mobile Hub')]),
-        ('Perangkat', [('/cameras','camera','Kamera & NVR'), ('/cloud-integration','cloud','Integrasi Cloud'), ('/camera-groups','folder-tree','Grup Kamera'), ('/floor-plans','map','Denah Lokasi'), ('/incident-logs','shield-alert','Log Insiden')]),
-        ('Sistem & Rekaman', ([('/resource-nuvra','cpu','Resource Nuvra')] if current_user.role == 'admin' else []) + [('/playback','circle-play','Pemutaran Video'), ('/storage-settings','hard-drive','Penyimpanan'), ('/users','users','Manajemen User')])
+        ('Monitoring', [('/', 'layout-dashboard', 'Dashboard'), ('/cctv-viewer','monitor-play','CCTV Multi-Viewer')]),
+        ('Perangkat', [('/cameras','camera','Kamera & NVR'), ('/camera-groups','folder-tree','Grup Kamera')]),
+        ('Sistem', [('/resource-nuvra','cpu','Resource Nuvra'), ('/users','users','Manajemen User')])
     ] %}
     <aside id="sidebar">
         <div class="brandbar">
@@ -107,8 +107,7 @@
             <button class="menu-toggle" aria-controls="sidebar" aria-label="Buka menu"><i data-lucide="menu"></i></button>
             <label class="menu-search"><i data-lucide="search"></i><input type="search" id="find-menu" aria-label="Cari menu" placeholder="Cari menu..."></label>
             <div class="tools">
-                <a href="/playback" title="Pemutaran video"><i data-lucide="history"></i></a>
-                <a href="/storage-settings" title="Pengaturan penyimpanan"><i data-lucide="settings"></i></a>
+                <a href="/resource-nuvra" title="Resource Nuvra"><i data-lucide="cpu"></i></a>
                 {% set username = current_user.username if current_user.is_authenticated else 'Admin' %}
                 <span class="avatar">{{ username[:1]|upper }}</span><span class="username">{{ username }}</span>
                 <a href="/logout" title="Keluar"><i data-lucide="log-out"></i></a>

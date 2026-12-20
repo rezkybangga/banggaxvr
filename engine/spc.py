@@ -56,6 +56,30 @@ def onvif_device(ip, port, user, password):
 
 # Share one bounded, cached ONVIF check per recorder across open viewers.
 _checks = {}
+_specs = {}
+_specs_lock = Lock()
+
+
+def profile_specs():
+    with _specs_lock:
+        return {rid: _specs.get(tag, (0, []))[1] for rid, (tag, _, _) in _checks.copy().items()}
+
+
+def _read_specs(device):
+    sources = {}
+    for p in device.create_media_service().GetProfiles():
+        source = getattr(p.VideoSourceConfiguration, 'SourceToken', None)
+        encoder = p.VideoEncoderConfiguration
+        if not source or not encoder:
+            continue
+        size = encoder.Resolution
+        fps = getattr(getattr(encoder, 'RateControl', None), 'FrameRateLimit', None)
+        codec = str(getattr(encoder, 'Encoding', '') or '')[:20]
+        label = f'{size.Width}x{size.Height} {codec}'
+        if fps:
+            label += f' {fps} fps'
+        sources.setdefault(source, []).append((size.Width * size.Height, label))
+    return [[text for _, text in sorted(items, reverse=True)] for items in sources.values()]
 _lock = Lock()
 _pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix='spc-health')
 
@@ -66,7 +90,19 @@ def _check_device(credentials, key):
         if not data.get('onvif_port'):
             return 'unknown'
         with onvif_device(data['ip'], data['onvif_port'], data['user'], data['password']) as device:
-            return 'connected' if device.devicemgmt.GetDeviceInformation() else 'failed'
+            if not device.devicemgmt.GetDeviceInformation():
+                return 'failed'
+            tag = hashlib.sha256(credentials).digest()
+            with _specs_lock:
+                due = time.monotonic() >= _specs.get(tag, (0, []))[0]
+            if due:
+                try:
+                    specs = _read_specs(device)
+                except Exception:
+                    specs = []
+                with _specs_lock:
+                    _specs[tag] = (time.monotonic() + (600 if specs else 45), specs)
+            return 'connected'
     except Exception:
         return 'failed'
 
@@ -92,6 +128,9 @@ def connection_states():
                 task = _pool.submit(_check_device, credentials, key)
                 _checks[id] = (tag, now, task)
             states[id] = task.result() if task.done() else 'checking'
+        with _specs_lock:
+            for stale in _specs.keys() - {item[0] for item in _checks.values()}:
+                del _specs[stale]
     return states
 
 

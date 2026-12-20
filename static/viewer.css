@@ -193,3 +193,36 @@ body {margin:0;overflow:hidden;background:#f5f7fb}
 .stream video.zoomed {transform:scale(2)}
 .stream-head small {font-size:10px;color:white;background:#0c142bad;padding:3px 6px;border-radius:4px}
 @container(max-width:210px){.stream-head small {display:none}}
+
+.monitor .show-group {background:var(--tint);color:var(--accent);font-weight:650}
+.group-pages {display:flex;align-items:center;justify-content:center;gap:10px;font-size:12px;background:white;border-bottom:1px solid var(--line)}
+.stream .tile-health {position:absolute;bottom:8px;right:8px;max-width:calc(100% - 122px);border-radius:4px;background:#142038e6;padding:4px 7px;font-size:11px;font-weight:600;line-height:1.25;text-align:right;color:#edf2ff;pointer-events:auto}
+.tile-health.good {background:#074d43ed;color:#cbfff1}
+.tile-health.critical {background:#911632ed;color:#fff}
+.tile-health.review {background:#6a400bef;color:#fff4cf}
+.stream:has(.delayed) .tile-health {bottom:38px}
+@container (max-width:315px) {
+    .stream .tile-health {font-size:10px;bottom:5px;right:5px;max-width:calc(100% - 80px);padding:3px 5px}
+    .stream:has(.delayed) .tile-health {bottom:35px}
+}
+@container (max-width:165px) {
+    .stream .tile-health {max-width:calc(100% - 8px);font-size:9px;right:4px;bottom:3px}
+    .stream:has(.delayed) .tile-health {display:none}
+}
+@container (max-width:1270px) {
+    .viewer-head .occupancy,.viewer-head .wide,.viewer-head .add-camera span {display:none}
+    .viewer-head {gap:5px;padding:0 10px}
+}
+@container (max-width:935px) {
+    .viewer-head {flex-wrap:wrap;height:auto;min-height:54px;padding:5px 8px;gap:4px}
+    .viewer-head .server-meter {order:9;width:100%}
+    .monitor .meter-summary {width:100%;justify-content:space-around}
+    .monitor .server-meter + .add-camera {margin-left:auto}
+    #core-detail {width:100%}
+}
+@container (max-width:530px) {
+    .viewer-head h1 {font-size:14px}
+    .viewer-head .show-group,.viewer-head .close-group {order:6;padding:6px;font-size:12px;flex:1;white-space:nowrap}
+    .viewer-head .show-group {margin-left:0}
+    .viewer-head:after {content:'';order:5;width:100%;height:0}
+}

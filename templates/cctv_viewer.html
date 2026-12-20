@@ -60,8 +60,11 @@
             <button @click="fillSlots()" title="Buka kamera sesuai jumlah slot" aria-label="Isi grid">
                 <i data-lucide="list-video"></i><span class="wide">Isi grid</span>
             </button>
-            <button @click="clearSlots()" title="Tutup semua kamera" aria-label="Tutup semua kamera">
-                <i data-lucide="square"></i><span class="wide">Tutup semua</span>
+            <button class="show-group" @click="showGroup()" title="Tampilkan semua kamera dalam grup terpilih" :disabled="!groupCameras().length">
+                <i data-lucide="layout-grid"></i><span>Tampilkan semua</span>
+            </button>
+            <button class="close-group" @click="clearSlots()" title="Tutup semua kamera" aria-label="Tutup semua kamera">
+                <i data-lucide="square"></i><span class="close-label">Tutup semua</span>
             </button>
             <span class="occupancy" x-text="slots.filter(Boolean).length + ' / ' + gridSize + ' slot terisi'"></span>
             {% if current_user.role == 'admin' %}
@@ -105,6 +108,11 @@
             <span>Di Safari, pilih Bagikan lalu Tambah ke Layar Utama untuk memasang BanggaXVR.</span>
             <button @click="dismissIosHint()" title="Tutup"><i data-lucide="x"></i></button>
         </div>
+        <div class="group-pages" x-cloak x-show="groupPage !== null && groupCameras().length > 25">
+            <button @click="showGroup(groupPage - 1)" :disabled="!groupPage" aria-label="Halaman sebelumnya"><i data-lucide="chevron-left"></i></button>
+            <span x-text="'Halaman ' + (groupPage + 1) + ' / ' + Math.ceil(groupCameras().length / 25) + ' | ' + groupCameras().length + ' kamera'"></span>
+            <button @click="showGroup(groupPage + 1)" :disabled="(groupPage + 1) * 25 >= groupCameras().length" aria-label="Halaman berikutnya"><i data-lucide="chevron-right"></i></button>
+        </div>
         <div class="video-wall" :data-size="gridSize" x-cloak>
             <template x-for="(slot, index) in slots" :key="index">
                 <div class="tile" :class="{chosen: selectedSlot === index}" @click="selectSlot(index)"
@@ -128,6 +136,7 @@
                                 <button @click.stop="toggleSlotFullscreen(index)" title="Layar penuh"><i data-lucide="maximize"></i></button>
                                 <button @click.stop="closeSlot(index)" title="Tutup slot"><i data-lucide="x"></i></button>
                             </div>
+                            <span class="tile-health" x-show="isPlaying" :class="healthTone(slot.id)" :title="healthText(slot.id)" x-text="healthText(slot.id)"></span>
                             <span class="status" :class="{live: isPlaying && cameraStatus(slot.id) === 'Live', delayed: delayed(slot.id)}" x-text="isPlaying ? cameraStatus(slot.id) : 'Dijeda'"></span>
                         </div>
                     </template>
@@ -245,6 +254,8 @@ document.addEventListener('alpine:init', () => {
             { id: {{ camera.id }}, name: {{ camera.name|tojson }}, groupId: {{ camera.group_id|tojson }}, recorderId: {{ (recorder_ids|default({})).get(camera.id)|tojson }} },
             {% endfor %}
         ],
+        health: {},
+        groupPage: null,
         filteredCameras: [],
         cameraStatuses: {},
 
@@ -376,11 +387,16 @@ document.addEventListener('alpine:init', () => {
             }
         },
 
-        filterCameras() {
+        groupCameras() {
             let list = this.recorderId ? this.allCameras.filter(c => c.recorderId === this.recorderId) : this.allCameras;
             if (!['all','recorder'].includes(this.selectedGroup)) {
                 list = list.filter(c => c.groupId == this.selectedGroup);
             }
+            return list;
+        },
+
+        filterCameras() {
+            let list = this.groupCameras();
             if (this.searchQuery.trim() !== '') {
                 const q = this.searchQuery.trim().toLowerCase();
                 list = list.filter(c => c.name.toLowerCase().includes(q));
@@ -399,7 +415,34 @@ document.addEventListener('alpine:init', () => {
             this.filterCameras();
         },
 
+        showGroup(page = 0) {
+            const cameras = this.groupCameras();
+            if (!cameras.length) { this.clearSlots(); return; }
+            const current = Math.max(0, Math.min(page, Math.ceil(cameras.length / 25) - 1));
+            const batch = cameras.slice(current * 25, current * 25 + 25);
+            this.searchQuery = '';
+            this.filterMode = 'all';
+            this.clearSlots();
+            this.setGrid({{ layouts|tojson }}.find(size => size >= batch.length));
+            this.groupPage = current;
+            this.isPlaying = true;
+            this.slots = Array.from({length:this.gridSize}, (_, i) => batch[i] || null);
+            if (window.innerWidth < 768) this.sidebarOpen = false;
+        },
+
+        healthText(id) {
+            const info = this.health[id];
+            if (info?.score == null) return 'Mengukur ' + (info?.samples || 0) + '/6';
+            return info.score.toLocaleString('id-ID') + '% - ' + info.notice;
+        },
+
+        healthTone(id) {
+            const score = this.health[id]?.score;
+            return score == null ? '' : score < 50 ? 'critical' : score < 70 ? 'review' : 'good';
+        },
+
         clearSlots() {
+            this.groupPage = null;
             this.zoomSlot = null;
             this.selectedSlot = 0;
             this.slots = Array(this.gridSize).fill(null);
@@ -427,18 +470,21 @@ document.addEventListener('alpine:init', () => {
                 if (!res.ok) throw new Error();
                 const data = await res.json();
                 this.cameraStatuses = data.statuses;
+                this.health = data.health || {};
                 if (JSON.stringify(this.groups) !== JSON.stringify(data.groups)) {
                     this.groups = data.groups;
-                    if (!this.recorderId && !this.groups.some(g => g.id == this.selectedGroup)) this.selectedGroup = 'all';
+                    if (!this.recorderId && this.selectedGroup !== 'all' && !this.groups.some(g => g.id == this.selectedGroup)) this.selectGroup('all');
                 }
                 if (JSON.stringify(this.allCameras) !== JSON.stringify(data.cameras)) {
                     this.allCameras = data.cameras;
                     const byId = new Map(this.allCameras.map(c => [c.id,c]));
-                    this.slots = this.slots.map(s => s ? byId.get(s.id) || null : null);
+                    if (this.groupPage !== null) this.showGroup(this.groupPage);
+                    else this.slots = this.slots.map(s => s ? byId.get(s.id) || null : null);
                     this.filterCameras();
                 }
             } catch {
                 this.cameraStatuses = {};
+                this.health = {};
             } finally {
                 this.loadingStatus = false;
             }
@@ -477,6 +523,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         assignToActiveSlot(camera) {
+            this.groupPage = null;
             this.isPlaying = true;
             if (window.innerWidth < 768) this.sidebarOpen = false;
             this.zoomSlot = null;
@@ -496,11 +543,13 @@ document.addEventListener('alpine:init', () => {
         },
 
         closeSlot(index) {
+            this.groupPage = null;
             this.slots[index] = null;
             if (this.zoomSlot === index) this.zoomSlot = null;
         },
 
         setGrid(size) {
+            this.groupPage = null;
             this.zoomSlot = null;
             this.gridSize = size;
             this.showGridMenu = false;

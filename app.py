@@ -4,6 +4,7 @@ from flask import Flask, render_template, request, redirect, url_for, Response, 
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from models import db, User, Camera, CameraGroup
 from engine.recorder import EngineManager
+from engine.health import health, inventory as health_inventory
 from models import SpcRecorder, SpcChannel, SpcGroup
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -178,6 +179,14 @@ def dashboard():
     return render_template('dashboard.html', cameras=cameras, inventory=inventory, nvr_count=nvr_count)
 
 
+@app.get('/camera-health')
+@login_required
+def camera_health():
+    if current_user.role != 'admin':
+        return 'Forbidden', 403
+    return render_template('camera_health.html')
+
+
 @app.route('/cctv-viewer')
 def cctv_viewer():
     cameras = Camera.query.all()
@@ -299,6 +308,7 @@ def add_camera():
 @app.route('/api/camera/delete/<int:id>', methods=['POST'])
 def delete_camera(id):
     cam = Camera.query.get_or_404(id)
+    health.forget(cam.id)
     relay.forget(cam.id)
     engine_manager.stop_camera(cam.id)
     link = db.session.get(SpcChannel, id)
@@ -326,6 +336,7 @@ def edit_camera(id):
     cam.group_id = request.form.get('group_id') or None
     cam.is_recording = 'is_recording' in request.form
     db.session.commit()
+    health.forget(cam.id)
     relay.forget(cam.id)
     engine_manager.restart_camera(cam.id)
     return redirect(url_for('cameras'))
@@ -333,12 +344,22 @@ def edit_camera(id):
 @app.route('/api/cameras/status')
 @app.route('/api/camera_statuses')
 def get_camera_status():
+    health.start(engine_manager)
     rtc = relay.active()
+    readers = relay.readers()
 
     def status(id):
         state = engine_manager.get_status(id)
-        return 'Live' if id in rtc and not state.startswith('Live') else state
+        if state.startswith('Live'):
+            return state
+        if id in rtc:
+            return 'Live'
+        return 'Reconnecting...' if id in readers else state
 
+    if request.args.get('health') == '1':
+        if current_user.role != 'admin':
+            return 'Forbidden', 403
+        return jsonify(cameras=health_inventory(status, rtc))
     if request.args.get('center') == '1' and current_user.role == 'admin':
         from engine.resources import monitor
         resources = monitor.sample(engine_manager)
@@ -361,6 +382,7 @@ def get_camera_status():
                 .outerjoin(SpcChannel, Camera.id == SpcChannel.camera_id)
                 .order_by(Camera.id).all())
         return jsonify(
+            health=health.report(),
             cameras=[dict(id=id, name=name, groupId=group, recorderId=recorder)
                      for id, name, group, recorder in rows],
             groups=[dict(id=g.id, name=g.name) for g in CameraGroup.query.all()],

@@ -316,3 +316,30 @@ with patch.object(relay, 'active', return_value={key}):
     page = client.get('/', base_url=base)
     assert b'Command Center UNEJ' in page.data and b'rtsp://' not in page.data
 print('WebRTC and Command Center check passed')
+
+from engine.health import StreamHealth, notice
+import time
+assert [notice(n) for n in (49, 50, 69, 70, 71, 100)] == [
+    'Device perlu diganti', 'Perlu pemeriksaan', 'Perlu pemeriksaan',
+    'Performa masih baik', 'High performance', 'High performance']
+meter = StreamHealth()
+now = time.monotonic()
+for i in range(10):
+    meter.observe({key: 'Live' if i < 7 else 'Reconnecting...', -1: 'Standby (Idle)'}, now-50+i*5)
+    if i == 4:
+        assert meter.report()[key]['score'] is None
+assert meter.report()[key]['score'] == 70 and -1 not in meter.report()
+with patch('engine.health.health.report', return_value=meter.report()), patch('engine.spc.connection_states', return_value={}):
+    assert client.get('/camera-health', base_url=base).status_code == 200
+    report = client.get('/api/camera_statuses?health=1', base_url=base)
+    assert report.status_code == 200 and b'rtsp://' not in report.data and b'password' not in report.data
+    rows = report.get_json()['cameras']
+    assert next(c for c in rows if c['id'] == key)['health']['score'] == 70
+    view = client.get('/api/camera_statuses?viewer=1', base_url=base).get_json()
+    assert view['health'][str(key)]['score'] == 70
+meter.observe({}, now+301)
+assert not meter.report()
+with patch.object(relay, 'readers', return_value={key}), patch.object(relay, 'active', return_value=set()):
+    view = client.get('/api/camera_statuses?viewer=1', base_url=base).get_json()
+    assert view['statuses'][str(key)] == 'Reconnecting...'
+print('Camera health checks passed')

@@ -73,12 +73,12 @@
     <!-- Alpine.js -->
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 
-    <link rel="stylesheet" href="/static/{{ 'viewer' if viewer else 'admin' }}.css?v=5">
+    <link rel="stylesheet" href="/static/{{ 'viewer' if viewer else 'admin' }}.css?v=6">
 </head>
 <body class="antialiased {{ 'min-h-screen flex' if viewer else 'admin' }}">
     {% if not viewer %}
     {% set sections = [
-        ('Monitoring', [('/', 'layout-dashboard', 'Dashboard'), ('/cctv-viewer','monitor-play','CCTV Multi-Viewer')]),
+        ('Monitoring', [('/', 'layout-dashboard', 'Dashboard'), ('/cctv-viewer','monitor-play','CCTV Multi-Viewer'), ('/camera-health','heart-pulse','Kesehatan CCTV')]),
         ('Perangkat', [('/cameras','camera','Kamera & NVR'), ('/camera-groups','folder-tree','Grup Kamera')]),
         ('Sistem', [('/resource-nuvra','cpu','Resource Nuvra'), ('/users','users','Manajemen User')])
     ] %}

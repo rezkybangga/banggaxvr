@@ -144,6 +144,12 @@ class Relay:
                     except requests.RequestException:
                         pass
 
+    def readers(self):
+        """Channels with WebRTC readers, even when video bytes stop arriving."""
+        if not self.proc or self.proc.poll() is not None:
+            return set()
+        return {int(name[3:].split('_')[0]) for name in self.counters.copy()}
+
     def active(self):
         if not self.proc or self.proc.poll() is not None:
             return set()

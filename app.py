@@ -1,6 +1,7 @@
 import os
 import shutil
 import werkzeug.utils
+import click
 from flask import Flask, render_template, request, redirect, url_for, Response, flash, jsonify, send_file
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from models import db, User, Camera, IncidentLog, CameraGroup, FloorPlan, SystemSetting, CloudAccount
@@ -9,7 +10,10 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('XVR_SECRET_KEY') or os.urandom(32)
-app.config['SQLALCHEMY_DATABASE_URI'] = 'mysql+mysqlconnector://root:@localhost/xvr_db'
+app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get(
+    'XVR_DATABASE_URI', 'sqlite:///pilot.db')
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
+                  SESSION_COOKIE_SECURE=os.getenv('XVR_SECURE_COOKIE', '1') == '1')
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 app.config['UPLOAD_FOLDER'] = 'static/uploads'
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
@@ -17,48 +21,22 @@ db.init_app(app)
 
 with app.app_context():
     db.create_all()
-    from sqlalchemy import text
-    with db.engine.connect() as conn:
-        for sql in [
-            "ALTER TABLE camera ADD COLUMN sub_stream_url VARCHAR(255) NULL",
-            "ALTER TABLE camera ADD COLUMN serial_number VARCHAR(100) NULL",
-            "ALTER TABLE camera ADD COLUMN cloud_brand VARCHAR(50) NULL",
-            "ALTER TABLE camera ADD COLUMN is_cloud BOOLEAN DEFAULT FALSE",
-            "ALTER TABLE user ADD COLUMN email VARCHAR(100) NULL",
-            "UPDATE user SET role = 'admin' WHERE role = 'mobile_admin'"
-        ]:
-            try:
-                conn.execute(text(sql))
-                conn.commit()
-            except Exception as ex:
-                # Column may already exist or table already updated
-                pass
 
-    try:
-        cams_without_sn = Camera.query.filter((Camera.serial_number == None) | (Camera.serial_number == '')).all()
-        for c in cams_without_sn:
-            m = re.search(r'@([0-9.]+)', c.stream_url)
-            c_ip = m.group(1) if m else '192.168.1.53'
-            oct_last = c_ip.split('.')[-1].zfill(3)
-            c_text = (c.name + ' ' + (c.cloud_brand or '')).lower()
-            if 'ezviz' in c_text:
-                c.serial_number = f"CS-C6N-E{oct_last}89"
-                if not c.cloud_brand: c.cloud_brand = 'Ezviz'
-            elif 'imou' in c_text:
-                c.serial_number = f"IMOU-R2-A{oct_last}1"
-                if not c.cloud_brand: c.cloud_brand = 'Imou'
-            elif 'hikvision' in c_text:
-                c.serial_number = f"DS-2CD-HK{oct_last}"
-                if not c.cloud_brand: c.cloud_brand = 'Hikvision'
-            elif 'dahua' in c_text:
-                c.serial_number = f"DH-IPC-DH{oct_last}"
-                if not c.cloud_brand: c.cloud_brand = 'Dahua'
-            else:
-                c.serial_number = f"SN-CAM{c_ip.replace('.', '')[-6:]}"
-        if cams_without_sn:
-            db.session.commit()
-    except Exception:
-        db.session.rollback()
+@app.cli.command('init-admin')
+@click.option('--username', prompt=True)
+@click.password_option()
+def init_admin(username, password):
+    """Create the first administrator on a new pilot database."""
+    if User.query.first() or not username.strip() or len(password) < 14:
+        raise click.ClickException('Gunakan database kosong, nama valid dan minimal 14 karakter kata sandi.')
+    db.session.add(User(username=username.strip(), role='admin', password=generate_password_hash(password)))
+    db.session.commit()
+
+@app.after_request
+def private_response(response):
+    if request.endpoint != 'static' or request.path.startswith('/static/uploads/'):
+        response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 login_manager = LoginManager()
 login_manager.init_app(app)
@@ -70,8 +48,7 @@ def load_user(user_id):
 
 engine_manager = EngineManager(app, db)
 
-import base64
-import json
+
 
 @app.context_processor
 def inject_user():
@@ -96,8 +73,7 @@ def login():
         username = request.form['username']
         password = request.form['password']
         user = User.query.filter((User.username == username) | (User.email == username)).first()
-        # Fallback to plain text if not hashed yet (legacy users)
-        if user and (user.password == password or check_password_hash(user.password, password)):
+        if user and check_password_hash(user.password, password):
             login_user(user)
             if user.role == 'mobile_viewer':
                 return redirect(url_for('mobile'))
@@ -112,55 +88,7 @@ def login():
             return redirect(url_for('dashboard'))
         flash('Invalid username or password', 'error')
         
-    google_client_id = SystemSetting.get('google_client_id', os.environ.get('GOOGLE_CLIENT_ID', ''))
-    return render_template('login.html', google_client_id=google_client_id)
-
-@app.route('/api/auth/google', methods=['POST'])
-def api_auth_google():
-    data = request.get_json(silent=True) or request.form
-    credential = data.get('credential')
-    email = data.get('email')
-    
-    # 1. Parse Google Identity Services JWT credential if present
-    if credential:
-        try:
-            parts = credential.split('.')
-            if len(parts) >= 2:
-                padded = parts[1] + '=' * (-len(parts[1]) % 4)
-                payload_bytes = base64.urlsafe_b64decode(padded)
-                payload = json.loads(payload_bytes.decode('utf-8'))
-                email = payload.get('email')
-        except Exception as e:
-            print("Google credential decode failed:", e)
-            
-    if not email:
-        return jsonify({'success': False, 'message': 'Email Google / Gmail tidak ditemukan.'}), 400
-        
-    email = email.strip().lower()
-    user = User.query.filter((User.username == email) | (User.email == email)).first()
-    
-    if not user:
-        # Automatically register user with View Only Mobile role
-        user = User(
-            username=email,
-            email=email,
-            password=generate_password_hash(os.urandom(16).hex()),
-            role='mobile_viewer'
-        )
-        db.session.add(user)
-        db.session.commit()
-        
-    login_user(user)
-    
-    ua = request.headers.get('User-Agent', '').lower()
-    is_mobile = any(x in ua for x in ['iphone', 'android', 'mobile'])
-    target_url = url_for('mobile') if (user.role == 'mobile_viewer' or is_mobile) else url_for('cctv_viewer')
-    
-    return jsonify({
-        'success': True,
-        'user': {'username': user.username, 'email': user.email, 'role': user.role},
-        'redirect': target_url
-    })
+    return render_template('login.html')
 
 @app.route('/logout')
 @login_required
@@ -220,21 +148,28 @@ ensure_pwa_icons()
 
 @app.before_request
 def check_operator_access():
-    allowed_unauth = ['login', 'static', 'manifest', 'service_worker', 'api_auth_google']
+    if request.method == 'POST' and request.headers.get('Sec-Fetch-Site') in ('cross-site', 'same-site'):
+        return 'Forbidden', 403
+    if request.path.startswith('/static/uploads/') and not current_user.is_authenticated:
+        return 'Forbidden', 403
+    allowed_unauth = ['login', 'static', 'manifest', 'service_worker']
     if not current_user.is_authenticated:
         if request.endpoint not in allowed_unauth:
             return redirect(url_for('login'))
         return
         
+    if current_user.role not in ('admin', 'mobile_viewer', 'user'):
+        return 'Forbidden', 403
+
     # 1. View Only Versi Mobile: Khusus antarmuka mobile murni
     if current_user.role == 'mobile_viewer':
-        allowed_mv = ['mobile', 'video_feed', 'api_camera_snapshot', 'api_camera_statuses', 'logout', 'control_ptz', 'static', 'manifest', 'service_worker', 'playback']
+        allowed_mv = ['mobile', 'video_feed', 'api_camera_snapshot', 'get_camera_status', 'logout', 'static', 'manifest', 'service_worker', 'playback']
         if request.endpoint not in allowed_mv:
             return redirect(url_for('mobile'))
             
     # 2. Operator Desktop (View Only):
     elif current_user.role == 'user':
-        allowed_op = ['cctv_viewer', 'mobile', 'video_feed', 'api_camera_snapshot', 'api_camera_statuses', 'logout', 'control_ptz', 'static', 'manifest', 'service_worker', 'playback']
+        allowed_op = ['cctv_viewer', 'mobile', 'video_feed', 'api_camera_snapshot', 'get_camera_status', 'logout', 'static', 'manifest', 'service_worker', 'playback']
         if request.endpoint not in allowed_op:
             return redirect(url_for('cctv_viewer'))
 
@@ -524,7 +459,7 @@ def incident_logs():
 @app.route('/users', methods=['GET', 'POST'])
 def users():
     if request.method == 'POST':
-        db.session.add(User(username=request.form['username'], password=request.form['password'], role=request.form['role']))
+        db.session.add(User(username=request.form['username'], password=generate_password_hash(request.form['password']), role=request.form['role']))
         db.session.commit()
         return redirect(url_for('users'))
     users = User.query.all()
@@ -542,7 +477,7 @@ def edit_user(id):
     u = User.query.get_or_404(id)
     u.username = request.form['username']
     if request.form.get('password'):
-        u.password = request.form['password']
+        u.password = generate_password_hash(request.form['password'])
     u.role = request.form['role']
     db.session.commit()
     return redirect(url_for('users'))
@@ -1029,4 +964,4 @@ def api_toggle_cloud_account(id):
 if __name__ == '__main__':
     with app.app_context():
         db.create_all()
-    app.run(debug=True, port=5000, threaded=True)
+    app.run(debug=False, port=5000, threaded=True)

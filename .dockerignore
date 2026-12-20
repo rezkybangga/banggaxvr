@@ -1,0 +1,11 @@
+*
+!requirements.txt
+!app.py
+!models.py
+!smoke_pilot.py
+!templates/
+!static/
+!engine/
+static/uploads/
+**/__pycache__/
+**/*.pyc

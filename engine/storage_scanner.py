@@ -2,8 +2,8 @@ import os
 import shutil
 import ctypes
 import subprocess
-import winreg
-import socket
+if os.name == 'nt':
+    import winreg
 import time
 from datetime import datetime
 
@@ -76,6 +76,8 @@ def scan_local_hard_drives(current_storage_path=None):
     Scans all Windows drives (C:, D:, E:, etc.), calculates capacities,
     fetches disk model/brand, SMART health condition, and tests write permissions.
     """
+    if os.name != 'nt':
+        return []
     drives = []
     detected_models = get_drive_brand_model_map()
     default_model = detected_models[0] if detected_models else "Internal Storage Drive"
@@ -277,83 +279,9 @@ def get_per_camera_storage_stats(storage_path, cameras):
 from concurrent.futures import ThreadPoolExecutor
 
 def scan_network_nas_devices():
-    """
-    Scans the local subnet concurrently for active SMB / NAS / Storage servers (port 445, 2049, 5000).
-    Also checks mapped network drives in Windows.
-    """
-    discovered = []
-    
-    # 1. Check mapped network drives in Windows (DriveType == 4)
-    try:
-        bitmask = ctypes.windll.kernel32.GetLogicalDrives()
-        for i in range(26):
-            if bitmask & (1 << i):
-                letter = f"{chr(65 + i)}:\\"
-                if ctypes.windll.kernel32.GetDriveTypeW(letter) == 4:
-                    try:
-                        usage = shutil.disk_usage(letter)
-                        discovered.append({
-                            "type": "Mapped Network Drive",
-                            "name": f"Mapped Drive ({letter})",
-                            "ip": "Windows Mapped Mount",
-                            "path": letter,
-                            "status": "Terhubung (Online)",
-                            "total_human": format_bytes(usage.total),
-                            "free_human": format_bytes(usage.free),
-                            "ready": True
-                        })
-                    except Exception:
-                        pass
-    except Exception:
-        pass
+    # This pilot only uses storage explicitly assigned by the operator.
+    return []
 
-    # 2. Get local IP and subnet
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        local_ip = s.getsockname()[0]
-        s.close()
-    except Exception:
-        local_ip = "192.168.1.1"
-
-    subnet_prefix = ".".join(local_ip.split(".")[:3])
-
-    def check_nas_target(host_ip):
-        for port, p_name in [(445, "SMB / Windows Share"), (2049, "NFS Network Share"), (5000, "Synology DSM")]:
-            try:
-                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.settimeout(0.35)
-                res = sock.connect_ex((host_ip, port))
-                sock.close()
-                if res == 0:
-                    hostname = host_ip
-                    try:
-                        hostname = socket.gethostbyaddr(host_ip)[0]
-                    except Exception:
-                        pass
-                    return {
-                        "type": p_name,
-                        "name": f"NAS Server ({hostname})",
-                        "ip": host_ip,
-                        "path": f"\\\\{host_ip}\\cctv_storage",
-                        "status": f"Port {port} {p_name} Terdeteksi",
-                        "total_human": "Network Storage",
-                        "free_human": "Kapasitas NAS",
-                        "ready": True
-                    }
-            except Exception:
-                pass
-        return None
-
-    # Scan entire subnet in parallel with 50 threads
-    with ThreadPoolExecutor(max_workers=50) as executor:
-        targets = [f"{subnet_prefix}.{i}" for i in range(1, 255) if f"{subnet_prefix}.{i}" != local_ip]
-        results = executor.map(check_nas_target, targets)
-        for res in results:
-            if res:
-                discovered.append(res)
-
-    return discovered
 
 def check_google_drive_integration():
     """

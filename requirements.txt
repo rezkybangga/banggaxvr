@@ -1,6 +1,8 @@
 Flask
 Flask-SQLAlchemy
 mysql-connector-python
-opencv-python
+opencv-python-headless
 onvif-zeep
 requests
+Flask-Login
+gunicorn

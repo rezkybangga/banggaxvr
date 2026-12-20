@@ -6,7 +6,6 @@ import re
 import numpy as np
 import subprocess
 import shutil
-import socket
 from datetime import datetime
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -373,7 +372,7 @@ class EngineManager:
     def _ffmpeg_loop(self, camera_id, stop_event):
         base_path = self._get_storage_dir()
         cam_dir = os.path.join(base_path, str(camera_id))
-        ffmpeg_bin = os.path.join(BIN_DIR, 'ffmpeg.exe')
+        ffmpeg_bin = shutil.which('ffmpeg') or os.path.join(BIN_DIR, 'ffmpeg.exe')
         jpg_path = os.path.join(TEMP_DIR, f'cam_{camera_id}.jpg')
         
         while not stop_event.is_set():
@@ -463,82 +462,9 @@ class EngineManager:
                 time.sleep(1)
             else:
                 self.statuses[camera_id] = "Reconnecting..."
-                # Auto-healing: If camera IP changed by router DHCP, automatically locate and update it
-                self.auto_heal_camera_ip(camera_id)
-                time.sleep(2) 
+                time.sleep(2)
 
         self.statuses[camera_id] = "Stopped"
-
-    def auto_heal_camera_ip(self, camera_id):
-        """
-        DHCP Auto-Healing:
-        If a CCTV camera's IP changes due to router DHCP lease renewal or reboot,
-        this method scans the local network ARP table for active RTSP ports (554),
-        verifies the stream with the camera's credentials, and automatically updates
-        the database and URLs so streaming resumes seamlessly with zero downtime!
-        """
-        try:
-            with self.app.app_context():
-                from models import Camera, db
-                cam = Camera.query.get(camera_id)
-                if not cam or not cam.stream_url:
-                    return False
-                
-                # Extract current credentials, IP and port
-                match = re.search(r'rtsp://([^:]+):([^@]+)@([\d\.]+):(\d+)(.*)', cam.stream_url)
-                if not match:
-                    return False
-                    
-                user, password, old_ip, port, path = match.groups()
-                
-                # Check if old_ip is really down on port 554
-                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                s.settimeout(0.3)
-                is_old_alive = (s.connect_ex((old_ip, int(port))) == 0)
-                s.close()
-                if is_old_alive:
-                    return False # Old IP is still up, failure might be temporary stream glitch
-                    
-                print(f"[Auto-Healing] Camera {camera_id} at {old_ip} unreachable! Scanning network for new IP...")
-                
-                # Scan active ARP table IPs
-                arp_out = subprocess.run(['arp', '-a'], capture_output=True, text=True, timeout=2).stdout
-                subnet_prefix = ".".join(old_ip.split(".")[:3])
-                found_ips = set(re.findall(rf'({re.escape(subnet_prefix)}\.\d+)', arp_out))
-                
-                candidates = [ip for ip in found_ips if ip != old_ip and not ip.endswith('.255')]
-                ffmpeg_bin = os.path.join(BIN_DIR, 'ffmpeg.exe')
-                
-                for cand_ip in candidates:
-                    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                    sock.settimeout(0.25)
-                    port_open = (sock.connect_ex((cand_ip, int(port))) == 0)
-                    sock.close()
-                    
-                    if port_open:
-                        test_url = f"rtsp://{user}:{password}@{cand_ip}:{port}{path}"
-                        probe_cmd = [
-                            ffmpeg_bin,
-                            '-rtsp_transport', 'tcp',
-                            '-timeout', '1500000',
-                            '-i', test_url,
-                            '-t', '1',
-                            '-f', 'null', '-'
-                        ]
-                        res = subprocess.run(probe_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
-                        if res.returncode == 0:
-                            print(f"[Auto-Healing] SUCCESS! Found Camera {camera_id} moved from {old_ip} to {cand_ip}!")
-                            new_stream = re.sub(rf'@{re.escape(old_ip)}:{port}', f'@{cand_ip}:{port}', cam.stream_url)
-                            if cam.sub_stream_url:
-                                cam.sub_stream_url = re.sub(rf'@{re.escape(old_ip)}:{port}', f'@{cand_ip}:{port}', cam.sub_stream_url)
-                            if old_ip in cam.name:
-                                cam.name = cam.name.replace(old_ip, cand_ip)
-                            cam.stream_url = new_stream
-                            db.session.commit()
-                            return True
-        except Exception as e:
-            print(f"[Auto-Healing Error] {e}")
-        return False
 
     def get_status(self, camera_id):
         status = self.statuses.get(camera_id, "Stopped")

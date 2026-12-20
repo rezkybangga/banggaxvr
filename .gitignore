@@ -18,3 +18,4 @@ __pycache__/
 !/app.py
 !/models.py
 /*.bat
+!/smoke_pilot.py

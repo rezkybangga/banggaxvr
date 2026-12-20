@@ -44,7 +44,7 @@ print("Pilot smoke check passed")
 
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from models import SpcChannel, SpcRecorder
+from models import SpcChannel, SpcRecorder, CameraGroup, SpcGroup
 from engine.spc import stream_urls
 
 with TemporaryDirectory() as tmp, patch.object(app, 'instance_path', tmp):
@@ -56,8 +56,19 @@ with TemporaryDirectory() as tmp, patch.object(app, 'instance_path', tmp):
     assert adopt(spc_verification='').status_code == 302
     with app.app_context():
         assert not SpcRecorder.query.count()
+    with app.app_context():
+        db.session.add_all([CameraGroup(name='East'), CameraGroup(name='West')])
+        db.session.commit()
+    assert adopt(group_id=1).status_code == 302
     assert adopt().status_code == 302
-    assert adopt().status_code == 302
+    with app.app_context():
+        assert SpcRecorder.query.one().group_id == 1
+    assert client.post('/api/spc/1/group', base_url=base, data={'group_id':999}).status_code == 404
+    assert client.post('/api/spc/1/group', base_url=base, data={'group_id':2}).status_code == 302
+    page = client.get('/cameras', base_url=base).data
+    assert b'Hubungkan ONVIF' in page and b'****-001' in page and b'TEST-CODE' not in page
+    assert page.index(b'<tbody') < page.index(b'****-001') < page.index(b'</tbody>')
+
     with app.app_context():
         device = SpcRecorder.query.one()
         assert not device.channels and Camera.query.count() == 4
@@ -69,6 +80,7 @@ with TemporaryDirectory() as tmp, patch.object(app, 'instance_path', tmp):
     assert '/cctv-viewer' in adopt(**lan).location
     with app.app_context():
         assert len(SpcRecorder.query.one().channels) == 4
+        assert Camera.query.filter_by(group_id=2).count() == 4
         ids = [c.camera_id for c in SpcChannel.query.order_by(SpcChannel.position)]
         main, sub = stream_urls(db.session.get(Camera, ids[2]))
         assert main == 'rtsp://viewer:example%40pass%23@10.0.0.9:554/example/3/main'
@@ -76,6 +88,12 @@ with TemporaryDirectory() as tmp, patch.object(app, 'instance_path', tmp):
     page = client.get('/cameras', base_url=base).data
     assert b'SPC NVR / DVR' in page and b'EXAMPLE-001' not in page
     assert b'TEST-CODE' not in page and b'example@pass' not in page
+    assert client.post('/api/spc/1/group', base_url=base, data={'group_id':1}).status_code == 302
+    catalog = client.get('/api/camera_statuses?viewer=1', base_url=base).get_json()
+    assert len([c for c in catalog['cameras'] if c['recorderId'] == 1 and c['groupId'] == 1]) == 4
+    assert client.post('/api/camera-groups/delete/1', base_url=base).status_code == 302
+    with app.app_context():
+        assert SpcRecorder.query.one().group_id is None and SpcGroup.query.count() == 0
     for camera_id in ids:
         client.post(f'/api/camera/delete/{camera_id}', base_url=base)
     with app.app_context():
@@ -91,9 +109,39 @@ with TemporaryDirectory() as tmp, patch.object(app, 'instance_path', tmp):
             token='profile', VideoSourceConfiguration=SimpleNamespace(SourceToken='A'),
             VideoEncoderConfiguration=SimpleNamespace(Resolution=SimpleNamespace(Width=640, Height=480)))]
         media.GetStreamUri.return_value.Uri = 'rtsp://10.0.0.9:8554/stream1'
-        settings = dict(lan, spc_mode='onvif', port=80, channel_count=1)
+        assert adopt(group_id=2).status_code == 302
+        with app.app_context():
+            recorder_id = SpcRecorder.query.one().id
+        settings = dict(lan, spc_mode='onvif', port=80, channel_count=1, spc_id=recorder_id,
+                        spc_cloud_id='', spc_verification='')
         assert '/cctv-viewer' in adopt(**settings).location
         with app.app_context():
             url, _ = stream_urls(db.session.get(Camera, SpcChannel.query.one().camera_id))
             assert url.endswith('@10.0.0.9:8554/stream1')
+        from engine import spc
+        def status():
+            return client.get('/api/camera_statuses?devices=1', base_url=base).get_json()['recorders'][str(recorder_id)]
+        assert status() in ('checking', 'connected')
+        assert spc._checks[recorder_id][2].result(timeout=5) == 'connected'
+        assert status() == 'connected'
+        factory.return_value.devicemgmt.GetDeviceInformation.side_effect = OSError('unavailable')
+        spc._checks.clear()
+        status()
+        assert spc._checks[recorder_id][2].result(timeout=5) == 'failed'
+        assert status() == 'failed'
+        assert client.get('/cctv-viewer?spc_id=1', base_url=base).status_code == 200
+        with app.app_context():
+            assert SpcRecorder.query.one().group_id == 2
+    from pathlib import Path
+    import time
+    with patch('engine.recorder.TEMP_DIR', tmp):
+        engine_manager.statuses[123] = 'Live'
+        engine_manager.stream_started[123] = time.time() - 1
+        assert engine_manager.get_status(123) == 'Connecting...'
+        frame = Path(tmp) / 'cam_123.jpg'
+        frame.write_bytes(engine_manager.get_connecting_frame(0))
+        assert engine_manager.get_status(123) == 'Live'
+        os.utime(frame, (time.time()-10, time.time()-10))
+        engine_manager.stream_started[123] = time.time() - 15
+        assert engine_manager.get_status(123) == 'Reconnecting...'
 print("SPC smoke check passed")

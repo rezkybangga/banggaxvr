@@ -1,4 +1,8 @@
 """SPC inventory and optional LAN streaming. Cloud registration never implies a live connection."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from threading import Lock
+import time
 import hashlib
 import ipaddress
 import json
@@ -29,8 +33,8 @@ def vault():
     return Fernet(path.read_bytes())
 
 
-def get_profiles(ip, port, user, password, count):
-    """Ask only the specified recorder for its ONVIF media profiles."""
+@contextmanager
+def onvif_device(ip, port, user, password):
     from onvif import ONVIFCamera
     from requests import Session
     from zeep.transports import Transport
@@ -47,6 +51,53 @@ def get_profiles(ip, port, user, password, count):
         session.trust_env = False
         transport = Transport(session=session, timeout=5, operation_timeout=5)
         device = ONVIFCamera(ip, port, user, password, transport=transport, no_cache=True)
+        yield device
+
+
+# Share one bounded, cached ONVIF check per recorder across open viewers.
+_checks = {}
+_lock = Lock()
+_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix='spc-health')
+
+
+def _check_device(credentials, key):
+    try:
+        data = json.loads(key.decrypt(credentials))
+        if not data.get('onvif_port'):
+            return 'unknown'
+        with onvif_device(data['ip'], data['onvif_port'], data['user'], data['password']) as device:
+            return 'connected' if device.devicemgmt.GetDeviceInformation() else 'failed'
+    except Exception:
+        return 'failed'
+
+
+def connection_states():
+    rows = (db.session.query(SpcRecorder.id, SpcRecorder.credentials)
+            .filter(SpcRecorder.mode == 'onvif', SpcRecorder.channels.any()).all())
+    states = {}
+    if not rows:
+        return states
+    now = time.monotonic()
+    try:
+        key = vault()
+    except (OSError, RuntimeError, ValueError):
+        return {id: 'failed' for id, _ in rows}
+    with _lock:
+        for stale in _checks.keys() - {id for id, _ in rows}:
+            del _checks[stale]
+        for id, credentials in rows:
+            tag = hashlib.sha256(credentials).digest()
+            previous, started, task = _checks.get(id, (None, 0, None))
+            if previous != tag or (task.done() and now - started >= 45):
+                task = _pool.submit(_check_device, credentials, key)
+                _checks[id] = (tag, now, task)
+            states[id] = task.result() if task.done() else 'checking'
+    return states
+
+
+def get_profiles(ip, port, user, password, count):
+    """Ask only the specified recorder for its ONVIF media profiles."""
+    with onvif_device(ip, port, user, password) as device:
         media = device.create_media_service()
         sources = {}
         for profile in media.GetProfiles():
@@ -101,6 +152,15 @@ def register(form, engine):
     mode = form.get('spc_mode')
     if not name or len(name) > 85 or mode not in ('cloud', 'onvif', 'rtsp'):
         return result('Nama atau metode koneksi SPC tidak valid.')
+    selected = None
+    if form.get('spc_id'):
+        if not form['spc_id'].isdecimal() or mode == 'cloud':
+            return result('Pilih metode LAN untuk menghubungkan SPC.')
+        selected = db.session.get(SpcRecorder, int(form['spc_id']))
+        if not selected or selected.channels or selected.mode != 'cloud':
+            return result('Pilih SPC yang belum memiliki kanal video.')
+        saved = json.loads(vault().decrypt(selected.credentials))
+        cloud, verify = saved['cloud_id'], saved['verification']
     if cloud or verify or mode == 'cloud':
         if not re.fullmatch(r'[A-Za-z0-9_-]{4,80}', cloud) or not re.fullmatch(r'[!-~]{4,80}', verify):
             return result('Isi Cloud ID dan kode verifikasi SPC secara berpasangan.')
@@ -139,14 +199,17 @@ def register(form, engine):
 
     identity = cloud or f"lan:{data['ip']}"
     fingerprint = hashlib.sha256(identity.encode()).hexdigest()
-    device = SpcRecorder.query.filter_by(fingerprint=fingerprint).first()
+    device = selected or SpcRecorder.query.filter_by(fingerprint=fingerprint).first()
     if device and (device.channels or mode == 'cloud'):
         return result('SPC ini sudah terdaftar. Untuk menambahkan video pada data Cloud ID, pilih metode LAN.')
     key = vault()
     if device and json.loads(key.decrypt(device.credentials))['verification'] != verify:
         return result('Kode tidak sesuai dengan data SPC yang tersimpan.')
+    if device and 'group_id' not in form:
+        group = device.group_id
     if mode == 'onvif':
         try:
+            data['onvif_port'] = port
             streams = get_profiles(data['ip'], port, user, password, count)
         except Exception:
             return result('Profil ONVIF tidak tersedia untuk jumlah kanal ini. Periksa port ONVIF dan akun NVR, atau gunakan path RTSP resmi.')
@@ -155,7 +218,8 @@ def register(form, engine):
         device = SpcRecorder(fingerprint=fingerprint)
         db.session.add(device)
     device.name = name
-    device.cloud_hint = ('â€¢â€¢â€¢â€¢' + cloud[-4:]) if cloud else ''
+    device.cloud_hint = ('****' + cloud[-4:]) if cloud else ''
+    device.assign_group(group)
     device.credentials = key.encrypt(json.dumps(data).encode())
     device.mode = mode
     device.channel_count = count
@@ -180,4 +244,4 @@ def register(form, engine):
     if 'is_recording' in form:
         for camera_id in created:
             engine.start_camera(camera_id)
-    return redirect(url_for('cctv_viewer', cam_id=created[0]))
+    return redirect(url_for('cctv_viewer', cam_id=created[0], spc_id=device.id))

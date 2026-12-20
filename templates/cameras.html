@@ -7,7 +7,7 @@
         <div class="flex items-center gap-3">
             <div class="px-3 py-1.5 rounded-xl bg-slate-900/80 border border-slate-800 text-xs font-medium text-slate-300 flex items-center gap-2">
                 <span class="w-2 h-2 rounded-full bg-laravel-500 animate-pulse"></span>
-                <span>Total Kamera: <strong class="text-white font-mono font-bold text-sm">{{ cameras|length }}</strong> Perangkat</span>
+                <span>Kanal: <strong class="text-white font-mono font-bold text-sm">{{ cameras|length }}</strong> · SPC: <strong>{{ spc_devices|length }}</strong></span>
             </div>
         </div>
         <div class="flex items-center gap-3">
@@ -25,24 +25,6 @@
 
     {% for category, message in get_flashed_messages(with_categories=true) %}
     <p role="alert" class="p-3 mb-4 rounded-xl text-sm {{ 'bg-rose-50 text-rose-800' if category == 'error' else 'bg-indigo-50 text-indigo-900' }}">{{ message }}</p>
-    {% endfor %}
-    {% for device in spc_devices %}
-    <section class="flex items-center justify-between flex-wrap gap-3 mb-4 p-4 rounded-xl bg-white border border-slate-200">
-        <div class="text-sm">
-            <strong>SPC · {{ device.name }}</strong>
-            {% if device.cloud_hint %}<span class="ml-2 text-slate-500">Cloud ID {{ device.cloud_hint }}</span>{% endif %}
-            <p class="text-xs text-slate-500 mt-1">
-                {% if device.channels %}LAN {{ device.mode|upper }} · {{ device.channels|length }} kanal terdaftar
-                {% elif device.mode == 'cloud' %}Data P2P lokal · {{ device.channel_count }} kanal · Cloud belum diverifikasi
-                {% else %}Tidak ada kanal{% endif %}
-            </p>
-        </div>
-        {% if not device.channels %}
-        <form action="/api/spc/{{ device.id }}/remove" method="post" onsubmit="return confirm('Hapus data SPC lokal ini?')">
-            <button class="text-rose-700 text-xs font-semibold">Hapus data lokal</button>
-        </form>
-        {% endif %}
-    </section>
     {% endfor %}
     <!-- Tambah NVR / DVR Modal -->
     <div x-show="showNvrModal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4" style="display: none;">
@@ -74,7 +56,7 @@
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Brand / Protokol NVR</label>
-                        <select name="brand" :value="nvrData.brand" @change="resetNvrConnection($event.target.value)" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm">
+                        <select name="brand" :value="nvrData.brand" :disabled="!!nvrData.id" @change="resetNvrConnection($event.target.value)" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm">
                             <option value="hikvision">Hikvision / Ezviz NVR</option>
                             <option value="dahua">Dahua / Imou NVR</option>
                             <option value="xiongmai">Xiongmai / XM / Netip DVR</option>
@@ -95,18 +77,32 @@
                     </div>
                 </div>
 
+                <div>
+                    <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Grup CCTV / Lokasi</label>
+                    <select name="group_id" x-model="nvrData.group" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm">
+                        <option value="">-- Tanpa grup --</option>
+                        {% for group in groups %}
+                        <option value="{{ group.id }}">{{ group.name }}</option>
+                        {% endfor %}
+                    </select>
+                    {% if not groups %}<a class="text-xs text-indigo-700" href="/camera-groups">Buat grup CCTV terlebih dahulu</a>{% endif %}
+                </div>
+
                 <fieldset x-show="spc" :disabled="!spc" class="space-y-3 p-4 bg-indigo-50 border border-indigo-100 rounded-xl text-sm">
+                    <input type="hidden" name="spc_id" :value="nvrData.id" :disabled="!nvrData.id">
+                    <input type="hidden" name="brand" value="spc" :disabled="!nvrData.id">
                     <label class="block font-semibold">Metode SPC
                         <select name="spc_mode" x-model="nvrData.mode" @change="nvrData.port = $event.target.value === 'onvif' ? 80 : 554"
                                 class="block w-full mt-1 border p-2 rounded-lg">
-                            <option value="cloud">Simpan data P2P saja</option>
+                            <option value="cloud" :disabled="!!nvrData.id">Simpan data P2P saja</option>
                             <option value="onvif">Video LAN · ONVIF</option>
                             <option value="rtsp">Video LAN · RTSP manual</option>
                         </select>
                     </label>
-                    <p class="text-xs leading-relaxed text-indigo-900" x-show="cloudOnly">Cloud ID dan kode disimpan terenkripsi di server. Belum ada koneksi ke cloud SPC. Untuk melihat video, pilih metode LAN dan isi kembali pasangan data yang sama.</p>
-                    <p class="text-xs leading-relaxed text-indigo-900" x-show="!cloudOnly">Data P2P opsional. Untuk menghubungkan perangkat yang sudah terdaftar, isi Cloud ID dan kode yang sama. Gunakan akun baca NVR untuk video.</p>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <p class="text-xs leading-relaxed text-indigo-900" x-show="cloudOnly">Cloud ID dan kode disimpan terenkripsi di server. Belum ada koneksi ke cloud SPC. Buka Hubungkan ONVIF pada tabel perangkat untuk menambahkan video.</p>
+                    <p class="text-xs leading-relaxed text-indigo-900" x-show="!cloudOnly && !nvrData.id">Data P2P opsional. Untuk menghubungkan perangkat yang sudah terdaftar, isi Cloud ID dan kode yang sama. Gunakan akun baca NVR untuk video.</p>
+                    <p x-show="nvrData.id" class="text-xs">Data P2P yang tersimpan akan dipertahankan. Masukkan IP LAN, port layanan dan akun NVR untuk menampilkan video.</p>
+                    <fieldset x-show="!nvrData.id" :disabled="!!nvrData.id" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <label>Cloud ID SPC
                             <input name="spc_cloud_id" x-model="nvrData.cloud" :required="cloudOnly || !!nvrData.verify"
                                    maxlength="80" autocomplete="off" placeholder="Menu P2P" class="block w-full border rounded-lg p-2 mt-1">
@@ -115,7 +111,7 @@
                             <input type="password" name="spc_verification" x-model="nvrData.verify" :required="cloudOnly || !!nvrData.cloud"
                                    maxlength="80" autocomplete="new-password" placeholder="Verification code" class="block w-full border rounded-lg p-2 mt-1">
                         </label>
-                    </div>
+                    </fieldset>
                     <p class="text-xs" x-show="nvrData.mode === 'onvif'">Masukkan port layanan ONVIF pada NVR. Kanal mengikuti urutan sumber video yang dilaporkan perangkat. Coba satu kanal dahulu.</p>
                     <fieldset x-show="nvrData.mode === 'rtsp'" :disabled="nvrData.mode !== 'rtsp'" class="space-y-2">
                         <label class="block">Path RTSP utama
@@ -172,16 +168,6 @@
                             </button>
                         </div>
                     </div>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Group / Lokasi</label>
-                    <select name="group_id" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm">
-                        <option value="">-- Tanpa Group --</option>
-                        {% for group in groups %}
-                        <option value="{{ group.id }}">{{ group.name }}</option>
-                        {% endfor %}
-                    </select>
                 </div>
 
                 <div x-show="!spc || nvrData.mode === 'rtsp'">
@@ -587,20 +573,20 @@
     </div>
 
     <!-- Camera List Table (Modern Laravel Table Style) -->
-    <div class="bg-slate-900/60 backdrop-blur-md rounded-2xl shadow-xl border border-slate-800/80 overflow-hidden">
+    <div class="bg-slate-900/60 backdrop-blur-md rounded-2xl shadow-xl border border-slate-800/80 overflow-x-auto">
         <table class="w-full divide-y divide-slate-800">
             <thead class="bg-slate-950/60">
                 <tr>
-                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">Perangkat Kamera</th>
+                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">Kamera &amp; NVR</th>
                     <th class="px-6 py-4 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">Grup / Lokasi</th>
-                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">RTSP Stream & Sub-Stream</th>
-                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">Status Live</th>
+                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">Sumber video</th>
+                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">Koneksi &amp; video</th>
                     <th class="px-6 py-4 text-right text-xs font-bold text-slate-400 uppercase tracking-wider">Aksi</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/80 text-sm">
-                {% for camera in cameras %}
-                <tr class="hover:bg-slate-800/40 transition">
+                {% macro channel_row(camera, recorder=None) %}
+                <tr {% if recorder %}x-show="expanded[{{ recorder }}]" style="display:none"{% endif %} class="hover:bg-slate-800/40 transition">
                     <td class="px-6 py-4 whitespace-nowrap font-medium flex items-center gap-3">
                         <div class="w-9 h-9 rounded-xl bg-laravel-500/10 text-laravel-400 border border-laravel-500/20 flex items-center justify-center shrink-0">
                             <i data-lucide="camera" class="w-4 h-4"></i>
@@ -664,8 +650,70 @@
                         </form>
                     </td>
                 </tr>
+                {% endmacro %}
+                {% set linked = {} %}
+                {% for device in spc_devices %}
+                {% set ids = device.channels|map(attribute='camera_id')|list %}
+                {% set gid = device.group_id %}
+                <tr class="bg-indigo-50/50 border-t border-slate-200">
+                    <td class="px-5 py-4">
+                        <strong class="block text-sm">{{ device.name }}</strong>
+                        <span class="text-xs text-slate-500">SPC · {{ ids|length if ids else device.channel_count }} kanal</span>
+                        {% if device.cloud_hint %}
+                        <span class="block text-xs text-slate-500">Cloud ID ****{{ device.cloud_hint[-4:] }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-5 py-4">
+                        <form method="post" action="/api/spc/{{ device.id }}/group" class="flex gap-1 items-center">
+                            <select name="group_id" aria-label="Grup CCTV {{ device.name }}" class="border rounded-lg text-xs p-2 max-w-40">
+                                {% if gid == 'mixed' %}<option selected disabled>Beberapa grup</option>{% endif %}
+                                <option value="">Tanpa grup</option>
+                                {% for group in groups %}<option value="{{ group.id }}" {% if gid == group.id %}selected{% endif %}>{{ group.name }}</option>{% endfor %}
+                            </select>
+                            <button title="Simpan grup untuk semua kanal" class="text-indigo-700 font-semibold text-xs p-1">Simpan</button>
+                        </form>
+                        {% if not groups %}<a href="/camera-groups" class="text-xs text-indigo-700">Buat grup</a>{% endif %}
+                    </td>
+                    <td class="px-5 py-4 text-xs">
+                        {% if ids %}
+                        LAN · {{ device.mode|upper }}
+                        <button type="button" class="block text-indigo-700 mt-1" @click="expanded[{{ device.id }}] = !expanded[{{ device.id }}]"
+                                x-text="expanded[{{ device.id }}] ? 'Tutup kanal' : 'Lihat {{ ids|length }} kanal'"></button>
+                        {% else %}{{ 'Cloud ID tersimpan' if device.cloud_hint else 'Kanal kosong' }}{% endif %}
+                    </td>
+                    <td class="px-5 py-4 text-xs">
+                        {% if ids %}
+                        <span class="font-semibold" :class="liveCount({{ ids }}) ? 'text-emerald-700' : 'text-slate-600'"
+                              x-text="recorderStatus({{ device.id }}, {{ ids }})"></span>
+                        {% if device.mode == 'onvif' %}<small class="block mt-1 text-slate-500">Cek ONVIF tiap 45 detik</small>{% endif %}
+                        {% else %}
+                        <strong class="text-amber-700">Video belum terhubung</strong>
+                        <span class="block text-slate-500">Status P2P tidak tersedia</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-5 py-4 text-right text-xs whitespace-nowrap">
+                        {% if ids %}
+                        <a class="inline-block px-3 py-2 bg-indigo-600 text-white rounded-lg" style="color:white" href="/cctv-viewer?spc_id={{ device.id }}">Buka Viewer</a>
+                        {% else %}
+                        {% if device.mode == 'cloud' %}
+                        <button type="button" class="bg-indigo-600 rounded-lg px-3 py-2" style="color:white"
+                                @click='connectSpc({{ device.id }}, {{ device.name|tojson }}, {{ device.channel_count }}, {{ (gid or "")|string|tojson }})'>Hubungkan ONVIF</button>
+                        {% endif %}
+                        <form action="/api/spc/{{ device.id }}/remove" method="post" onsubmit="return confirm('Hapus data SPC lokal ini?')">
+                            <button class="text-rose-700 mt-2">Hapus data lokal</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% for link in device.channels %}
+                    {% set _ = linked.update({link.camera_id: true}) %}
+                    {{ channel_row(link.camera, device.id) }}
+                {% endfor %}
+                {% endfor %}
+                {% for camera in cameras if camera.id not in linked %}
+                    {{ channel_row(camera) }}
                 {% else %}
-                <tr><td colspan="5" class="px-6 py-10 text-center text-slate-500 font-medium">Belum ada kamera yang didaftarkan. Klik tombol Tambah Kamera atau Tambah NVR di atas.</td></tr>
+                {% if not spc_devices %}<tr><td colspan="5" class="px-6 py-10 text-center text-slate-500 font-medium">Belum ada kamera yang didaftarkan. Klik tombol Tambah Kamera atau Tambah NVR di atas.</td></tr>{% endif %}
                 {% endfor %}
             </tbody>
         </table>
@@ -707,7 +755,7 @@ document.addEventListener('alpine:init', () => {
             code: ''
         },
         nvrData: {
-            mode:'cloud', cloud:'', verify:'', path:'', sub:'',
+            mode:'cloud', cloud:'', verify:'', path:'', sub:'', id:'', group:'',
             name: '',
             ip: '',
             port: 554,
@@ -734,6 +782,24 @@ document.addEventListener('alpine:init', () => {
             custom_sub: ''
         },
         statuses: {},
+        expanded: {},
+        recorders: {},
+        liveCount(ids) {
+            return ids.filter(id => this.statuses[id]?.startsWith('Live')).length;
+        },
+        recorderStatus(id, ids) {
+            const live = this.liveCount(ids);
+            if (live && this.recorders[id] === 'failed') return 'ONVIF gagal / ' + live + '/' + ids.length + ' Live';
+            if (live) return 'Terhubung · ' + live + '/' + ids.length + ' Live';
+            const states = ids.map(key => this.statuses[key]);
+            const connection = this.recorders[id];
+            const problem = states.some(s => ['Error','Reconnecting...'].includes(s));
+            if (connection === 'connected') return problem ? 'ONVIF terhubung · Video gagal' : 'ONVIF terhubung · Belum live';
+            if (connection === 'failed') return 'Koneksi ONVIF gagal';
+            if (problem) return 'Video tidak terhubung';
+            if (connection === 'checking' || states.includes('Connecting...')) return 'Menghubungkan…';
+            return states.every(Boolean) ? 'Siaga · Video belum diuji' : 'Status tidak tersedia';
+        },
         
         init() {
             this.fetchStatus();
@@ -859,6 +925,12 @@ document.addEventListener('alpine:init', () => {
             this.currentCam.custom_sub = this.getCamStreamUrl('sub');
         },
 
+        connectSpc(id, name, count, group) {
+            this.openNvrModal();
+            Object.assign(this.nvrData, {id, name, brand:'spc', channel_count:count, group,
+                mode:'onvif', port:80, ip:'', user:'', code:''});
+        },
+
         openNvrModal(dev = null) {
             let ip = dev ? dev.ip : (this.lastSelectedIp || '192.168.1.100');
             let brand = 'hikvision';
@@ -869,7 +941,7 @@ document.addEventListener('alpine:init', () => {
                 else if (b.includes('xm') || b.includes('xiongmai')) brand = 'xiongmai';
             }
             this.nvrData = {
-                mode:'cloud', cloud:'', verify:'', path:'', sub:'',
+                mode:'cloud', cloud:'', verify:'', path:'', sub:'', id:'', group:'',
                 name: dev ? (dev.brand.split('/')[0].trim() + ' NVR (' + ip + ')') : 'NVR Utama',
                 ip: ip,
                 port: 554,
@@ -988,12 +1060,16 @@ document.addEventListener('alpine:init', () => {
         },
 
         fetchStatus() {
-            fetch('/api/camera_statuses')
+            if (this.checking) return;
+            this.checking = true;
+            fetch('/api/camera_statuses?devices=1', {cache:'no-store', signal:AbortSignal.timeout(10000)})
                 .then(res => res.json())
                 .then(data => {
-                    this.statuses = data;
+                    this.statuses = data.statuses || {};
+                    this.recorders = data.recorders || {};
                 })
-                .catch(err => console.error("Error fetching statuses:", err));
+                .catch(() => { this.statuses = {}; this.recorders = {}; })
+                .finally(() => { this.checking = false; });
         }
     }));
 });

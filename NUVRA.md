@@ -37,7 +37,9 @@ Jalankan `docker compose down` di direktori proyek ini. Volume tetap tersimpan. 
 
 ## NVR SPC
 
-Pada menu Kamera & NVR, pilih Tambah NVR / DVR lalu SPC. Penyimpanan P2P hanya mendaftarkan pasangan Cloud ID dan kode ke database lokal. Tidak ada autentikasi vendor, penerusan kode ke layanan eksternal, atau stream P2P. Untuk menautkan video, buka kembali formulir SPC, masukkan pasangan yang sama dan pilih LAN. Data P2P boleh dikosongkan pada pendaftaran LAN baru.
+Pada menu Kamera & NVR, pilih Tambah NVR / DVR lalu SPC dan tentukan Grup CCTV. Untuk SPC yang sudah menyimpan Cloud ID, pilih **Hubungkan ONVIF** di baris perangkat. Data P2P tetap tersimpan secara lokal tanpa perlu diisi ulang. Aplikasi belum melakukan autentikasi atau streaming melalui P2P vendor. Perubahan grup dari tabel berlaku untuk seluruh kanal perangkat.
+
+Saat tabel dibuka, server memeriksa koneksi ONVIF sekitar 45 detik sekali untuk perangkat yang ditautkan dengan versi ini. Status Live memerlukan gambar baru dari FFmpeg dalam enam detik terakhir. Pastikan FFmpeg tersedia bagi proses aplikasi. Pilih **Buka Viewer** untuk memutar hingga empat kanal perangkat secara otomatis. Viewer memperbarui daftar dan status setiap tiga detik. Pemilihan slot secara manual menonaktifkan pemutaran otomatis hingga diaktifkan lagi atau grup diganti.
 
 Gunakan IP privat dan akun baca NVR. ONVIF menggunakan port layanan perangkat dan mengambil sumber video sesuai urutan profil NVR. Uji satu kanal dahulu. Pada RTSP manual gunakan port RTSP dan path persis dari manual perangkat dengan penanda `{ch}` mulai dari 1. Sub-stream kosong memakai stream utama. Pendaftaran RTSP tidak membuktikan kamera sudah tersambung.
 

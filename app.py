@@ -6,7 +6,7 @@ from flask import Flask, render_template, request, redirect, url_for, Response, 
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from models import db, User, Camera, IncidentLog, CameraGroup, FloorPlan, SystemSetting, CloudAccount
 from engine.recorder import EngineManager
-from models import SpcRecorder, SpcChannel
+from models import SpcRecorder, SpcChannel, SpcGroup
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
@@ -214,7 +214,10 @@ def cctv_viewer():
     cameras = Camera.query.all()
     groups = CameraGroup.query.all()
     active_cam_id = request.args.get('cam_id', type=int)
-    return render_template('cctv_viewer.html', cameras=cameras, groups=groups, active_cam_id=active_cam_id)
+    recorder_id = request.args.get('spc_id', type=int)
+    recorder_ids = dict(db.session.query(SpcChannel.camera_id, SpcChannel.recorder_id).all())
+    return render_template('cctv_viewer.html', cameras=cameras, groups=groups, active_cam_id=active_cam_id,
+                           recorder_id=recorder_id, recorder_ids=recorder_ids)
 
 @app.route('/e-map-viewer')
 def e_map_viewer():
@@ -257,6 +260,7 @@ def delete_camera_group(id):
     # Detach cameras
     for cam in Camera.query.filter_by(group_id=id).all():
         cam.group_id = None
+    SpcGroup.query.filter_by(group_id=id).delete()
     db.session.delete(group)
     db.session.commit()
     return redirect(url_for('camera_groups'))
@@ -267,6 +271,23 @@ def cameras():
     groups = CameraGroup.query.all()
     return render_template('cameras.html', cameras=cameras, groups=groups,
                            spc_devices=SpcRecorder.query.all())
+
+
+@app.post('/api/spc/<int:id>/group')
+def set_spc_group(id):
+    if current_user.role != 'admin':
+        return 'Forbidden', 403
+    device = SpcRecorder.query.get_or_404(id)
+    raw = request.form.get('group_id')
+    if raw is None or (raw and not raw.isdecimal()):
+        return 'Grup tidak valid', 400
+    group_id = int(raw) if raw else None
+    if group_id is not None and not db.session.get(CameraGroup, group_id):
+        return 'Grup tidak ditemukan', 404
+    device.assign_group(group_id)
+    db.session.commit()
+    flash('Grup SPC dan seluruh kanal sudah diperbarui.', 'success')
+    return redirect(url_for('cameras'))
 
 
 @app.post('/api/spc/<int:id>/remove')
@@ -346,10 +367,20 @@ def edit_camera(id):
 @app.route('/api/cameras/status')
 @app.route('/api/camera_statuses')
 def get_camera_status():
-    status_dict = {}
-    for cam in Camera.query.all():
-        status_dict[cam.id] = engine_manager.get_status(cam.id)
-    return jsonify(status_dict)
+    if request.args.get('devices') == '1':
+        from engine.spc import connection_states
+        return jsonify(recorders=connection_states(),
+                       statuses={id: engine_manager.get_status(id) for id, in db.session.query(Camera.id)})
+    if request.args.get('viewer') == '1':
+        rows = (db.session.query(Camera.id, Camera.name, Camera.group_id, SpcChannel.recorder_id)
+                .outerjoin(SpcChannel, Camera.id == SpcChannel.camera_id)
+                .order_by(Camera.id).all())
+        return jsonify(
+            cameras=[dict(id=id, name=name, groupId=group, recorderId=recorder)
+                     for id, name, group, recorder in rows],
+            groups=[dict(id=g.id, name=g.name) for g in CameraGroup.query.all()],
+            statuses={id: engine_manager.get_status(id) for id, *_ in rows})
+    return jsonify({id: engine_manager.get_status(id) for id, in db.session.query(Camera.id)})
 
 @app.route('/api/discover-cameras')
 def discover_cameras():

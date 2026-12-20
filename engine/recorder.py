@@ -56,7 +56,8 @@ class EngineManager:
         self.stop_events = {}    # camera_id -> threading.Event
         self.recorders = {}
         self.frames = {}
-        self.statuses = {} 
+        self.stream_started = {}
+        self.statuses = {}
         self.last_accessed = {}  # camera_id -> timestamp
         self.active_viewers = {} # camera_id -> int
         self.viewer_lock = threading.Lock()
@@ -413,6 +414,10 @@ class EngineManager:
             else:
                 target_url = sub_stream_url if sub_stream_url else stream_url
 
+            if not os.path.isfile(ffmpeg_bin) or not os.access(ffmpeg_bin, os.X_OK):
+                self.statuses[camera_id] = "Error"
+                return
+            self.stream_started[camera_id] = time.time()
             self.statuses[camera_id] = "Live (Recording)" if is_recording else "Live"
             
             cmd = [
@@ -433,7 +438,7 @@ class EngineManager:
                 ])
                 
             cmd.extend([
-                '-update', '1', '-r', '15', '-q:v', '2', jpg_path
+                '-atomic_writing', '1', '-update', '1', '-r', '15', '-q:v', '2', jpg_path
             ])
             
             try:
@@ -478,10 +483,15 @@ class EngineManager:
         status = self.statuses.get(camera_id, "Stopped")
         if status.startswith("Live"):
             jpg_path = os.path.join(TEMP_DIR, f'cam_{camera_id}.jpg')
-            if not os.path.exists(jpg_path):
-                return "Connecting..."
-            if time.time() - os.path.getmtime(jpg_path) > 6:
-                return "Reconnecting..."
+            started = self.stream_started.get(camera_id, 0)
+            now = time.time()
+            try:
+                info = os.stat(jpg_path)
+                if info.st_mtime >= started and now - info.st_mtime <= 6 and info.st_size > 1000:
+                    return status
+            except OSError:
+                pass
+            return "Connecting..." if now - started < 6 else "Reconnecting..."
         return status
 
     def generate_frames(self, camera_id):
@@ -495,7 +505,7 @@ class EngineManager:
                 
                 try:
                     if os.path.exists(jpg_path):
-                        if time.time() - os.path.getmtime(jpg_path) > 6:
+                        if not self.get_status(camera_id).startswith("Live"):
                             connecting_frame = self.get_connecting_frame(anim_idx)
                             anim_idx += 1
                             yield (b'--frame\r\n' b'Content-Type: image/jpeg\r\n\r\n' + connecting_frame + b'\r\n')

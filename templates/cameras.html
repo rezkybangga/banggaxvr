@@ -1,0 +1,928 @@
+{% extends "base.html" %}
+{% block header %}Manajemen Kamera & NVR Multi-Channel{% endblock %}
+{% block content %}
+<div x-data="cameraManager()">
+    <!-- Top Action Bar -->
+    <div class="flex flex-wrap justify-between items-center gap-4 mb-6">
+        <div class="flex items-center gap-3">
+            <div class="px-3 py-1.5 rounded-xl bg-slate-900/80 border border-slate-800 text-xs font-medium text-slate-300 flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-laravel-500 animate-pulse"></span>
+                <span>Total Kamera: <strong class="text-white font-mono font-bold text-sm">{{ cameras|length }}</strong> Perangkat</span>
+            </div>
+        </div>
+        <div class="flex items-center gap-3">
+            <a href="/cloud-integration" class="bg-gradient-to-r from-sky-600 to-blue-700 hover:from-sky-500 hover:to-blue-600 text-white px-4 py-2.5 rounded-xl font-bold shadow-lg shadow-sky-600/25 hover:shadow-sky-600/40 transition flex items-center gap-2 text-xs sm:text-sm">
+                <i data-lucide="cloud" class="w-4 h-4"></i> + Integrasi Cloud CCTV
+            </a>
+            <button @click="openNvrModal()" class="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white px-4 py-2.5 rounded-xl font-bold shadow-lg shadow-purple-600/25 hover:shadow-purple-600/40 transition flex items-center gap-2 text-xs sm:text-sm">
+                <i data-lucide="server" class="w-4 h-4"></i> + Tambah NVR / DVR
+            </button>
+            <button @click="openAddModal()" class="bg-gradient-to-r from-laravel-500 via-laravel-600 to-rose-700 hover:from-laravel-600 hover:to-rose-800 text-white px-4 py-2.5 rounded-xl font-bold shadow-lg shadow-laravel-500/25 hover:shadow-laravel-500/40 transition flex items-center gap-2 text-xs sm:text-sm">
+                <i data-lucide="camera" class="w-4 h-4"></i> + Tambah Kamera
+            </button>
+        </div>
+    </div>
+
+    <!-- Adopt NVR / DVR Multi-Channel Modal -->
+    <div x-show="showNvrModal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4" style="display: none;">
+        <div @click.away="showNvrModal = false" class="bg-slate-900/95 border border-purple-500/40 w-full max-w-xl p-6 sm:p-7 rounded-3xl shadow-2xl shadow-black/90 relative overflow-hidden max-h-[92vh] overflow-y-auto ring-1 ring-white/10">
+            <!-- Glow effect -->
+            <div class="absolute -top-12 -right-12 w-40 h-40 bg-purple-500/20 rounded-full blur-3xl pointer-events-none"></div>
+
+            <div class="flex justify-between items-start mb-6 relative z-10">
+                <div class="flex items-center gap-3.5">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-purple-500/30 ring-1 ring-white/20">
+                        <i data-lucide="server" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-extrabold text-white flex items-center gap-2">
+                            Adopt NVR / DVR Multi-Channel
+                        </h3>
+                        <p class="text-xs text-slate-400 mt-0.5">Daftarkan seluruh channel video sekaligus dari NVR / DVR</p>
+                    </div>
+                </div>
+                <button @click="showNvrModal = false" class="text-slate-400 hover:text-rose-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <form action="/api/nvr/adopt" method="POST" class="space-y-4 relative z-10">
+                <div>
+                    <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Nama Perangkat / Lokasi NVR</label>
+                    <input type="text" name="name" x-model="nvrData.name" required class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm" placeholder="Contoh: NVR Hikvision Gudang Utama">
+                </div>
+
+                <!-- Serial Number NVR / DVR -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5 ml-0.5">
+                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                            <i data-lucide="barcode" class="w-3.5 h-3.5 text-purple-400"></i>
+                            Serial Number NVR / DVR (SN)
+                        </label>
+                        <span class="text-[10px] text-purple-400 font-mono">Tertera di Bodi NVR / Box</span>
+                    </div>
+                    <input type="text" name="serial_number" x-model="nvrData.serial_number" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white font-mono text-sm tracking-wider" placeholder="Contoh: DS-7608NI-K2-8P-SN123456 atau DH-NVR4108">
+                </div>
+
+                <div class="grid grid-cols-3 gap-3">
+                    <div class="col-span-2">
+                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">IP Address NVR / DVR</label>
+                        <input type="text" name="ip" x-model="nvrData.ip" required class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white font-mono text-sm" placeholder="192.168.1.100">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Port RTSP</label>
+                        <input type="number" name="port" x-model="nvrData.port" required class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white font-mono text-sm" placeholder="554">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Brand / Protokol NVR</label>
+                        <select name="brand" x-model="nvrData.brand" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm">
+                            <option value="hikvision">Hikvision / Ezviz NVR</option>
+                            <option value="dahua">Dahua / Imou NVR</option>
+                            <option value="xiongmai">Xiongmai / XM / Netip DVR</option>
+                            <option value="uniview">Uniview (UNV) NVR</option>
+                            <option value="generic">Generic / Tiandy / TVT / ONVIF</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Jumlah Channel Kamera</label>
+                        <select name="channel_count" x-model.number="nvrData.channel_count" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm font-bold">
+                            <option value="4">4 Channel (CH 01 - CH 04)</option>
+                            <option value="8">8 Channel (CH 01 - CH 08)</option>
+                            <option value="16">16 Channel (CH 01 - CH 16)</option>
+                            <option value="32">32 Channel (CH 01 - CH 32)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 ml-0.5">Username</label>
+                        <input type="text" name="user" x-model="nvrData.user" required class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl text-slate-200 font-mono text-sm focus:outline-none focus:border-purple-500">
+                    </div>
+                    <div class="col-span-2">
+                        <label class="block text-xs font-bold uppercase tracking-wider mb-1.5 ml-0.5 text-amber-400 flex items-center justify-between">
+                            <span>Password / Verif Code NVR</span>
+                            <span class="text-[10px] text-slate-400 font-normal">Password admin</span>
+                        </label>
+                        <div class="relative">
+                            <input :type="showNvrPass ? 'text' : 'password'" name="code" x-model="nvrData.code" required 
+                                   class="w-full p-2.5 bg-black/70 border border-amber-500/40 focus:border-amber-400 rounded-xl text-amber-300 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20" 
+                                   placeholder="Password admin NVR / Verif Code">
+                            <button type="button" @click="showNvrPass = !showNvrPass" class="absolute right-3 top-3 text-slate-400 hover:text-white">
+                                <i :data-lucide="showNvrPass ? 'eye-off' : 'eye'" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Group / Lokasi</label>
+                    <select name="group_id" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 text-white text-sm">
+                        <option value="">-- Tanpa Group --</option>
+                        {% for group in groups %}
+                        <option value="{{ group.id }}">{{ group.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <!-- Preview Channels Generated -->
+                <div class="p-3.5 bg-black/60 border border-slate-800 rounded-2xl space-y-2">
+                    <div class="text-[11px] font-bold text-purple-300 flex items-center justify-between">
+                        <span class="flex items-center gap-1.5"><i data-lucide="list-ordered" class="w-3.5 h-3.5 text-purple-400"></i> Preview Channel Otomatis:</span>
+                        <span class="text-[10px] text-slate-400 font-mono" x-text="nvrData.channel_count + ' Channel'"></span>
+                    </div>
+                    <div class="text-[11px] text-slate-400 font-mono space-y-1.5 max-h-24 overflow-y-auto pr-1">
+                        <template x-for="ch in Math.min(nvrData.channel_count, 4)" :key="ch">
+                            <div class="truncate bg-slate-950/80 px-2.5 py-1.5 rounded-lg border border-slate-800">
+                                <strong class="text-purple-400" x-text="'CH 0' + ch + ':'"></strong> 
+                                <span class="text-slate-300" x-text="getNvrPreviewUrl(ch)"></span>
+                            </div>
+                        </template>
+                        <div x-show="nvrData.channel_count > 4" class="text-[10px] text-slate-500 italic pl-1">
+                            ... dan <span x-text="nvrData.channel_count - 4"></span> channel berikutnya otomatis dibuat.
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="flex items-center gap-3 p-3.5 bg-black/40 border border-slate-800 rounded-xl cursor-pointer hover:bg-slate-800/40 transition">
+                        <input type="checkbox" name="is_recording" value="1" class="w-4 h-4 text-purple-600 bg-transparent border-slate-700 rounded focus:ring-purple-500">
+                        <div>
+                            <span class="block font-bold text-xs text-slate-200">Aktifkan Rekaman 24/7 untuk Semua Channel</span>
+                            <span class="text-[10px] text-slate-400">Simpan rekaman video otomatis seluruh kamera ke storage server</span>
+                        </div>
+                    </label>
+                </div>
+
+                <div class="pt-3 flex justify-end gap-2.5 border-t border-slate-800">
+                    <button type="button" @click="showNvrModal = false" class="px-4 py-2 rounded-xl font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition">Batal</button>
+                    <button type="submit" class="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white px-5 py-2.5 rounded-xl font-bold text-xs shadow-lg shadow-purple-500/25 flex items-center gap-2 transition">
+                        <i data-lucide="server" class="w-4 h-4"></i> Adopt Semua Channel Sekarang
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- TAMBAH / EDIT KAMERA MODAL (Laravel Modern Style) -->
+    <div x-show="showModal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4" style="display: none;">
+        <div @click.away="showModal = false" class="bg-slate-900/95 border border-laravel-500/40 w-full max-w-xl p-6 sm:p-7 rounded-3xl shadow-2xl shadow-black/90 relative overflow-hidden max-h-[92vh] overflow-y-auto ring-1 ring-white/10">
+            <!-- Laravel Red Glow effect -->
+            <div class="absolute -top-12 -right-12 w-40 h-40 bg-laravel-500/15 rounded-full blur-3xl pointer-events-none"></div>
+
+            <div class="flex justify-between items-start mb-6 relative z-10">
+                <div class="flex items-center gap-3.5">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-laravel-500 via-laravel-600 to-rose-700 flex items-center justify-center text-white shadow-lg shadow-laravel-500/30 ring-1 ring-white/20">
+                        <i data-lucide="video" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-extrabold text-white flex items-center gap-2" x-text="editMode ? 'Edit Konfigurasi Kamera' : 'Tambah Kamera Baru'">
+                        </h3>
+                        <p class="text-xs text-slate-400 mt-0.5">Konfigurasi RTSP, Brand CCTV, IP Scanner & Mode Anti-Bentrok HP</p>
+                    </div>
+                </div>
+                <button @click="showModal = false" class="text-slate-400 hover:text-rose-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <form :action="editMode ? '/api/camera/edit/' + currentCam.id : '/api/camera/add'" method="POST" class="space-y-4 relative z-10">
+                <!-- Row 1: Nama Kamera -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Nama Perangkat / Lokasi Kamera</label>
+                    <input type="text" name="name" x-model="currentCam.name" required class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-laravel-500 focus:ring-2 focus:ring-laravel-500/20 text-white text-sm" placeholder="Contoh: Kamera Garasi / Depan">
+                </div>
+
+                <!-- Row 1B: Serial Number Kamera (SN) -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5 ml-0.5">
+                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                            <i data-lucide="barcode" class="w-3.5 h-3.5 text-sky-400"></i>
+                            Serial Number Kamera (SN)
+                        </label>
+                        <span class="text-[10px] text-sky-400 font-mono">Terdeteksi Otomatis / Stiker CCTV</span>
+                    </div>
+                    <div class="relative">
+                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400 font-mono text-xs">
+                            <i data-lucide="hash" class="w-4 h-4 text-sky-400"></i>
+                        </div>
+                        <input type="text" name="serial_number" x-model="currentCam.serial_number" required class="w-full pl-9 pr-3 py-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 text-white font-mono text-sm tracking-wider" placeholder="Contoh: CS-C6N-B0-1G2WF / EZ-2857BE">
+                    </div>
+                </div>
+
+                <!-- Row 2: IP Address & Port RTSP with IP Scanner trigger -->
+                <div class="grid grid-cols-3 gap-3">
+                    <div class="col-span-2">
+                        <div class="flex items-center justify-between mb-1.5 ml-0.5">
+                            <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider">IP Address Kamera</label>
+                            <button type="button" @click="toggleScanner()" class="text-[10px] font-bold text-laravel-400 hover:text-laravel-300 bg-laravel-500/10 hover:bg-laravel-500/20 px-2 py-0.5 rounded-lg border border-laravel-500/30 transition flex items-center gap-1">
+                                <i data-lucide="search" class="w-3 h-3"></i>
+                                <span x-text="showScannerBox ? 'Tutup Scanner' : '🔍 IP Scanner'"></span>
+                            </button>
+                        </div>
+                        <input type="text" x-model="currentCam.ip" @input="updateCamUrls()" required class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-laravel-500 focus:ring-2 focus:ring-laravel-500/20 text-white font-mono text-sm" placeholder="192.168.1.53">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Port RTSP</label>
+                        <input type="number" x-model.number="currentCam.port" @input="updateCamUrls()" required class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-laravel-500 focus:ring-2 focus:ring-laravel-500/20 text-white font-mono text-sm" placeholder="554">
+                    </div>
+                </div>
+
+                <!-- Enhanced IP Scanner Box with Range IP Option (Accordion in Form) -->
+                <div x-show="showScannerBox" class="p-3.5 bg-black/85 border border-laravel-500/40 rounded-2xl space-y-3 shadow-xl" style="display: none;">
+                    <div class="flex items-center justify-between text-xs border-b border-slate-800 pb-2">
+                        <span class="font-bold text-laravel-400 flex items-center gap-1.5">
+                            <i data-lucide="network" class="w-4 h-4"></i> Pemindai Jaringan CCTV & NVR
+                        </span>
+                        <button type="button" @click="showScannerBox = false" class="text-slate-400 hover:text-rose-400"><i data-lucide="x" class="w-4 h-4"></i></button>
+                    </div>
+
+                    <!-- Scan Mode Switcher -->
+                    <div class="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                        <button type="button" @click="scanMode = 'auto'" :class="scanMode === 'auto' ? 'bg-laravel-500 text-white font-bold' : 'text-slate-400 hover:text-slate-200'" class="py-1 px-2.5 rounded-lg text-xs transition flex items-center justify-center gap-1.5">
+                            <i data-lucide="zap" class="w-3.5 h-3.5"></i> Auto (Semua Subnet)
+                        </button>
+                        <button type="button" @click="scanMode = 'range'" :class="scanMode === 'range' ? 'bg-laravel-500 text-white font-bold' : 'text-slate-400 hover:text-slate-200'" class="py-1 px-2.5 rounded-lg text-xs transition flex items-center justify-center gap-1.5">
+                            <i data-lucide="crosshair" class="w-3.5 h-3.5"></i> Range IP Manual
+                        </button>
+                    </div>
+
+                    <!-- Range Inputs -->
+                    <div x-show="scanMode === 'range'" class="p-2.5 bg-slate-950/80 rounded-xl border border-slate-800 space-y-2">
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="block text-[10px] font-bold text-slate-400 mb-0.5">IP Awal (Start):</label>
+                                <input type="text" x-model="rangeStart" class="w-full p-2 bg-black/60 border border-slate-700 rounded-lg text-xs font-mono text-white focus:outline-none focus:border-laravel-500" placeholder="192.168.1.50">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] font-bold text-slate-400 mb-0.5">IP Akhir (End):</label>
+                                <input type="text" x-model="rangeEnd" class="w-full p-2 bg-black/60 border border-slate-700 rounded-lg text-xs font-mono text-white focus:outline-none focus:border-laravel-500" placeholder="192.168.1.60">
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1 text-[10px] text-slate-400">
+                            <span>Preset:</span>
+                            <button type="button" @click="setPresetRange(1, 50)" class="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300">1-50</button>
+                            <button type="button" @click="setPresetRange(50, 100)" class="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300">50-100</button>
+                            <button type="button" @click="setPresetRange(1, 254)" class="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300">1-254</button>
+                        </div>
+                    </div>
+
+                    <button type="button" @click="runScan()" :disabled="scanning" class="w-full py-2.5 px-3 rounded-xl font-bold text-xs bg-gradient-to-r from-laravel-500 via-laravel-600 to-rose-700 hover:from-laravel-600 text-white shadow-md flex items-center justify-center gap-2 transition disabled:opacity-50">
+                        <i :data-lucide="scanning ? 'loader-2' : 'search'" class="w-4 h-4" :class="scanning ? 'animate-spin' : ''"></i>
+                        <span x-text="scanning ? 'Sedang Memindai Jaringan...' : (scanMode === 'range' ? 'Mulai Scan Range IP Ini' : 'Mulai Scan Seluruh Jaringan')"></span>
+                    </button>
+
+                    <div x-show="!scanning && scanDone && scanResults.length === 0" class="text-xs text-slate-400 py-1 text-center">
+                        Tidak ditemukan port CCTV aktif di rentang ini.
+                    </div>
+
+                    <!-- Scanner Results List inside modal -->
+                    <div x-show="!scanning && scanResults.length > 0" class="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                        <template x-for="dev in scanResults" :key="dev.ip">
+                            <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-laravel-500/50 flex items-center justify-between gap-2 transition">
+                                <div class="space-y-1">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <div class="w-2 h-2 rounded-full shrink-0" :class="dev.is_cctv ? 'bg-emerald-400 animate-pulse' : 'bg-blue-400'"></div>
+                                        <span class="font-mono font-bold text-xs text-white" x-text="dev.ip"></span>
+                                        <span class="text-[9px] px-1.5 py-0.2 rounded font-semibold bg-laravel-500/15 text-laravel-400 border border-laravel-500/30" x-text="dev.brand"></span>
+                                        <!-- Forced Serial Number Badge -->
+                                        <span class="text-[10px] px-2 py-0.5 rounded font-mono font-extrabold bg-sky-500/15 text-sky-300 border border-sky-500/30 flex items-center gap-1">
+                                            <i data-lucide="barcode" class="w-3 h-3 text-sky-400"></i>
+                                            <span x-text="'SN: ' + dev.serial_number"></span>
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center gap-2 text-[10px] font-mono text-slate-400 pl-4 flex-wrap">
+                                        <span x-text="'MAC: ' + dev.mac"></span>
+                                        <template x-if="dev.is_verified">
+                                            <span class="text-emerald-400 font-bold" x-text="'[Verif Code: ' + dev.verif_code + ']'"></span>
+                                        </template>
+                                    </div>
+                                </div>
+                                <button type="button" @click="useDevice(dev)" class="text-xs font-bold bg-laravel-500 hover:bg-laravel-600 text-white px-3 py-1.5 rounded-lg transition shadow shrink-0">
+                                    Gunakan IP
+                                </button>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- Row 3: Brand & Channel -->
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Brand / Format Kamera</label>
+                        <select x-model="currentCam.brand" @change="updateCamUrls()" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-laravel-500 focus:ring-2 focus:ring-laravel-500/20 text-white text-sm">
+                            <option value="ezviz">Ezviz (/main/av_stream)</option>
+                            <option value="hikvision">Hikvision IP Cam (Channels/101)</option>
+                            <option value="dahua">Imou / Dahua (realmonitor)</option>
+                            <option value="generic">Tapo / Bardi / Generic (/stream1)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Channel Kamera</label>
+                        <select x-model.number="currentCam.channel" @change="updateCamUrls()" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-laravel-500 focus:ring-2 focus:ring-laravel-500/20 text-white text-sm font-bold">
+                            <option value="1">Channel 1 (CH 01)</option>
+                            <option value="2">Channel 2 (CH 02)</option>
+                            <option value="3">Channel 3 (CH 03)</option>
+                            <option value="4">Channel 4 (CH 04)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Row 4: Username & Password/Verif Code -->
+                <div class="grid grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 ml-0.5">Username</label>
+                        <input type="text" x-model="currentCam.user" @input="updateCamUrls()" required class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl text-slate-200 font-mono text-sm focus:outline-none focus:border-laravel-500">
+                    </div>
+                    <div class="col-span-2">
+                        <label class="block text-xs font-bold uppercase tracking-wider mb-1.5 ml-0.5 text-amber-400 flex items-center justify-between">
+                            <span x-text="getPassLabel(currentCam.brand)"></span>
+                            <span class="text-[10px] text-slate-400 font-normal">Di stiker CCTV</span>
+                        </label>
+                        <div class="relative">
+                            <input :type="showPass ? 'text' : 'password'" x-model="currentCam.code" @input="updateCamUrls()" required 
+                                   class="w-full p-2.5 bg-black/70 border border-amber-500/40 focus:border-amber-400 rounded-xl text-amber-300 font-mono text-sm uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-amber-500/20" 
+                                   :placeholder="getPassPlaceholder(currentCam.brand)">
+                            <button type="button" @click="showPass = !showPass" class="absolute right-3 top-3 text-slate-400 hover:text-white">
+                                <i :data-lucide="showPass ? 'eye-off' : 'eye'" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Row 5: Group / Lokasi -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Group / Lokasi</label>
+                    <select name="group_id" x-model="currentCam.group_id" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-laravel-500 focus:ring-2 focus:ring-laravel-500/20 text-white text-sm">
+                        <option value="">-- Tanpa Group --</option>
+                        {% for group in groups %}
+                        <option value="{{ group.id }}">{{ group.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <!-- Row 6: Preview Stream yang Akan Digunakan -->
+                <div class="p-3.5 bg-black/60 border border-slate-800 rounded-2xl space-y-2">
+                    <div class="text-[11px] font-bold text-laravel-400 flex items-center justify-between">
+                        <span class="flex items-center gap-1.5"><i data-lucide="video" class="w-3.5 h-3.5"></i> Preview Stream yang Akan Dibuat:</span>
+                        <button type="button" @click="currentCam.manual_urls = !currentCam.manual_urls" class="text-[10px] text-slate-400 hover:text-laravel-400 underline font-normal">
+                            <span x-text="currentCam.manual_urls ? 'Gunakan Auto-URL' : 'Edit URL Manual'"></span>
+                        </button>
+                    </div>
+
+                    <!-- Auto-generated URL Preview -->
+                    <div x-show="!currentCam.manual_urls" class="text-[11px] font-mono space-y-1.5">
+                        <div class="truncate bg-slate-950/80 px-2.5 py-1.5 rounded-lg border border-slate-800">
+                            <strong class="text-laravel-400">Main-Stream:</strong> 
+                            <span class="text-slate-300" x-text="getCamStreamUrl('main')"></span>
+                        </div>
+                        <div class="truncate bg-slate-950/80 px-2.5 py-1.5 rounded-lg border border-emerald-500/30">
+                            <strong class="text-emerald-400">Sub-Stream:</strong> 
+                            <span class="text-emerald-200" x-text="getCamStreamUrl('sub')"></span>
+                            <span class="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.2 rounded ml-1 font-sans font-semibold">Anti-Bentrok HP</span>
+                        </div>
+                    </div>
+
+                    <!-- Manual URL Inputs -->
+                    <div x-show="currentCam.manual_urls" class="space-y-2 pt-1" style="display: none;">
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Custom Main-Stream URL:</label>
+                            <input type="text" x-model="currentCam.custom_main" class="w-full p-2 bg-black/70 border border-slate-700 rounded-lg text-xs font-mono text-white focus:outline-none focus:border-laravel-500">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Custom Sub-Stream URL (Anti-Bentrok):</label>
+                            <input type="text" x-model="currentCam.custom_sub" class="w-full p-2 bg-black/70 border border-slate-700 rounded-lg text-xs font-mono text-emerald-300 focus:outline-none focus:border-emerald-500">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Hidden inputs to submit final URLs to app.py -->
+                <input type="hidden" name="stream_url" :value="currentCam.manual_urls ? currentCam.custom_main : getCamStreamUrl('main')">
+                <input type="hidden" name="sub_stream_url" :value="currentCam.manual_urls ? currentCam.custom_sub : getCamStreamUrl('sub')">
+
+                <!-- Row 7: Aktifkan Rekaman 24/7 -->
+                <div>
+                    <label class="flex items-center gap-3 p-3.5 bg-black/40 border border-slate-800 rounded-xl cursor-pointer hover:bg-slate-800/40 transition">
+                        <input type="checkbox" name="is_recording" value="1" :checked="currentCam.is_recording" @change="currentCam.is_recording = $event.target.checked" class="w-4 h-4 text-laravel-600 bg-transparent border-slate-700 rounded focus:ring-laravel-500">
+                        <div>
+                            <span class="block font-bold text-xs text-slate-200">Aktifkan Rekaman 24/7</span>
+                            <span class="text-[10px] text-slate-400">Simpan rekaman video otomatis ke storage lokal hardisk</span>
+                        </div>
+                    </label>
+                </div>
+
+                <!-- Row 8: Action Buttons -->
+                <div class="pt-3 flex justify-end gap-2.5 border-t border-slate-800">
+                    <button type="button" @click="showModal = false" class="px-4 py-2 rounded-xl font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition">Batal</button>
+                    <button type="submit" class="bg-gradient-to-r from-laravel-500 via-laravel-600 to-rose-700 hover:from-laravel-600 hover:to-rose-800 text-white px-5 py-2.5 rounded-xl font-bold text-xs shadow-lg shadow-laravel-500/25 flex items-center gap-2 transition">
+                        <i data-lucide="video" class="w-4 h-4"></i> 
+                        <span x-text="editMode ? 'Simpan Perubahan Kamera' : 'Simpan Kamera Sekarang'"></span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Quick Adopt Camera Modal (from IP Scanner) -->
+    <div x-show="showAdoptModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 flex items-center justify-center p-4" style="display: none;">
+        <div @click.away="showAdoptModal = false" class="bg-slate-900/95 border border-laravel-500/40 w-full max-w-lg p-6 sm:p-7 rounded-3xl shadow-2xl relative overflow-hidden ring-1 ring-white/10">
+            <div class="absolute -top-12 -right-12 w-40 h-40 bg-laravel-500/15 rounded-full blur-3xl pointer-events-none"></div>
+            
+            <div class="flex justify-between items-start mb-6 relative z-10">
+                <div class="flex items-center gap-3.5">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-laravel-500 via-laravel-600 to-rose-700 flex items-center justify-center text-white shadow-lg shadow-laravel-500/30 ring-1 ring-white/20">
+                        <i data-lucide="shield-check" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-extrabold text-white flex items-center gap-2">
+                            Adopt CCTV: <span class="text-laravel-400 font-mono" x-text="adoptData.ip"></span>
+                        </h3>
+                        <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <span class="text-[10px] px-2 py-0.2 rounded font-semibold bg-laravel-500/10 text-laravel-400 border border-laravel-500/20" x-text="adoptData.brand"></span>
+                            <span class="text-[10px] font-mono px-2 py-0.2 rounded bg-slate-800 text-slate-300 border border-slate-700" x-text="'MAC: ' + adoptData.mac"></span>
+                            <span class="text-[10px] font-mono font-bold px-2 py-0.2 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 flex items-center gap-1">
+                                <i data-lucide="barcode" class="w-3 h-3 text-sky-400"></i>
+                                <span x-text="'SN: ' + adoptData.serial_number"></span>
+                            </span>
+                            <span class="text-[10px] px-2 py-0.2 rounded font-semibold" :class="adoptData.onvif ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30' : 'bg-slate-800 text-slate-400'" x-text="adoptData.onvif ? 'ONVIF: Support' : 'ONVIF: N/A'"></span>
+                        </div>
+                    </div>
+                </div>
+                <button @click="showAdoptModal = false" class="text-slate-400 hover:text-rose-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <form action="/api/camera/adopt" method="POST" class="space-y-4 relative z-10">
+                <input type="hidden" name="ip" :value="adoptData.ip">
+                <input type="hidden" name="brand" :value="adoptData.brand">
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Nama Kamera</label>
+                    <input type="text" name="name" x-model="adoptData.name" required class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-laravel-500 focus:ring-2 focus:ring-laravel-500/20 text-white text-sm">
+                </div>
+
+                <!-- Serial Number Kamera (SN) -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5 ml-0.5">
+                        <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                            <i data-lucide="barcode" class="w-3.5 h-3.5 text-sky-400"></i>
+                            Serial Number Kamera (SN)
+                        </label>
+                        <span class="text-[10px] text-sky-400 font-mono">Terdeteksi Otomatis</span>
+                    </div>
+                    <input type="text" name="serial_number" x-model="adoptData.serial_number" required class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 text-white font-mono text-sm tracking-wider" placeholder="Contoh: CS-C6N-B0-1G2WF">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 ml-0.5">Group / Lokasi</label>
+                    <select name="group_id" class="w-full p-2.5 bg-black/50 border border-slate-700/80 rounded-xl focus:outline-none focus:border-laravel-500 focus:ring-2 focus:ring-laravel-500/20 text-white text-sm">
+                        <option value="">-- Tanpa Group --</option>
+                        {% for group in groups %}
+                        <option value="{{ group.id }}">{{ group.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 ml-0.5">Username</label>
+                        <input type="text" value="admin" readonly class="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-400 font-mono text-sm cursor-not-allowed">
+                    </div>
+                    <div class="col-span-2">
+                        <label class="block text-xs font-bold uppercase tracking-wider mb-1.5 ml-0.5 text-amber-400 flex items-center justify-between">
+                            <span x-text="getPassLabel(adoptData.brand)"></span>
+                            <span class="text-[10px] text-slate-400 font-normal">Di stiker CCTV</span>
+                        </label>
+                        <div class="relative">
+                            <input :type="showPass ? 'text' : 'password'" name="code" x-model="adoptData.code" required autofocus 
+                                   class="w-full p-2.5 bg-black/70 border border-amber-500/40 focus:border-amber-400 rounded-xl text-amber-300 font-mono text-sm uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-amber-500/20" 
+                                   :placeholder="getPassPlaceholder(adoptData.brand)">
+                            <button type="button" @click="showPass = !showPass" class="absolute right-3 top-3 text-slate-400 hover:text-white">
+                                <i :data-lucide="showPass ? 'eye-off' : 'eye'" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <p class="text-[11px] text-slate-400 bg-black/40 p-2.5 rounded-xl border border-slate-800">
+                    <span x-text="getPassHelp(adoptData.brand)"></span>
+                </p>
+
+                <div class="pt-2">
+                    <label class="flex items-center gap-3 p-3 bg-black/40 border border-slate-800 rounded-xl cursor-pointer hover:bg-slate-800/40 transition">
+                        <input type="checkbox" name="is_recording" value="1" class="w-4 h-4 text-laravel-600 bg-transparent border-slate-700 rounded focus:ring-laravel-500">
+                        <div>
+                            <span class="block font-bold text-xs text-slate-200">Aktifkan Rekaman 24/7</span>
+                            <span class="text-[10px] text-slate-400">Simpan video otomatis ke storage lokal hardisk</span>
+                        </div>
+                    </label>
+                </div>
+
+                <div class="pt-3 flex justify-end gap-2.5 border-t border-slate-800">
+                    <button type="button" @click="showAdoptModal = false" class="px-4 py-2 rounded-xl font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition">Batal</button>
+                    <button type="submit" class="bg-gradient-to-r from-laravel-500 via-laravel-600 to-rose-700 hover:from-laravel-600 text-white px-5 py-2.5 rounded-xl font-bold text-xs shadow-lg shadow-laravel-500/25 flex items-center gap-2 transition">
+                        <i data-lucide="tv" class="w-4 h-4"></i> Adopt & Langsung Buka CCTV Viewer
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Camera List Table (Modern Laravel Table Style) -->
+    <div class="bg-slate-900/60 backdrop-blur-md rounded-2xl shadow-xl border border-slate-800/80 overflow-hidden">
+        <table class="w-full divide-y divide-slate-800">
+            <thead class="bg-slate-950/60">
+                <tr>
+                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">Perangkat Kamera</th>
+                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">Grup / Lokasi</th>
+                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">RTSP Stream & Sub-Stream</th>
+                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-400 uppercase tracking-wider">Status Live</th>
+                    <th class="px-6 py-4 text-right text-xs font-bold text-slate-400 uppercase tracking-wider">Aksi</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/80 text-sm">
+                {% for camera in cameras %}
+                <tr class="hover:bg-slate-800/40 transition">
+                    <td class="px-6 py-4 whitespace-nowrap font-medium flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-laravel-500/10 text-laravel-400 border border-laravel-500/20 flex items-center justify-center shrink-0">
+                            <i data-lucide="camera" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <span class="block font-bold text-white text-sm">{{ camera.name }}</span>
+                            <div class="flex items-center gap-2 mt-0.5 flex-wrap">
+                                {% if camera.serial_number %}
+                                <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 flex items-center gap-1">
+                                    <i data-lucide="barcode" class="w-3 h-3 text-sky-400"></i> {{ camera.serial_number }}
+                                </span>
+                                {% endif %}
+                                {% if camera.is_cloud %}
+                                <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30 flex items-center gap-1">
+                                    <i data-lucide="cloud" class="w-2.5 h-2.5"></i> {{ camera.cloud_brand or 'Cloud' }}
+                                </span>
+                                {% endif %}
+                                {% if camera.is_recording %}
+                                <span class="text-[10px] text-rose-400 flex items-center gap-1 font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span> 24/7 Rec</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-slate-400 text-xs font-medium">{{ camera.group.name if camera.group else '-' }}</td>
+                    <td class="px-6 py-4 whitespace-nowrap font-mono text-xs text-slate-400 max-w-xs truncate">
+                        <div class="text-slate-300">{{ camera.stream_url }}</div>
+                        {% if camera.sub_stream_url %}
+                        <div class="text-[10px] text-emerald-400 flex items-center gap-1 mt-0.5 font-sans">
+                            <span class="bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.2 rounded font-semibold flex items-center gap-1">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Anti-Bentrok HP Aktif
+                            </span>
+                        </div>
+                        {% endif %}
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <span class="px-2.5 py-1 text-xs rounded-full font-bold inline-flex items-center gap-1.5"
+                              :class="{
+                                  'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20': statuses[{{ camera.id }}] && statuses[{{ camera.id }}].includes('Live'),
+                                  'bg-amber-500/10 text-amber-400 border border-amber-500/20': statuses[{{ camera.id }}] && statuses[{{ camera.id }}].includes('Connecting'),
+                                  'bg-slate-500/10 text-slate-400 border border-slate-500/20': !statuses[{{ camera.id }}] || statuses[{{ camera.id }}].includes('Standby') || statuses[{{ camera.id }}].includes('Stopped')
+                              }">
+                            <span class="w-1.5 h-1.5 rounded-full"
+                                  :class="{
+                                      'bg-emerald-400 animate-pulse': statuses[{{ camera.id }}] && statuses[{{ camera.id }}].includes('Live'),
+                                      'bg-amber-400 animate-ping': statuses[{{ camera.id }}] && statuses[{{ camera.id }}].includes('Connecting'),
+                                      'bg-slate-400': !statuses[{{ camera.id }}] || statuses[{{ camera.id }}].includes('Standby') || statuses[{{ camera.id }}].includes('Stopped')
+                                  }"></span>
+                            <span x-text="statuses[{{ camera.id }}] || 'Standby'"></span>
+                        </span>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                        <button @click="openEditModal({{ camera.id }}, '{{ camera.name|replace("'", "\\'") }}', '{{ camera.stream_url|replace("'", "\\'") }}', '{{ (camera.sub_stream_url or "")|replace("'", "\\'") }}', '{{ camera.group_id or "" }}', {{ 'true' if camera.is_recording else 'false' }}, '{{ (camera.serial_number or "")|replace("'", "\\'") }}')" class="text-slate-400 hover:text-white hover:bg-slate-800 p-2 rounded-lg transition" title="Edit Kamera">
+                            <i data-lucide="edit-3" class="w-4 h-4"></i>
+                        </button>
+                        <form action="/api/camera/delete/{{ camera.id }}" method="POST" class="inline" onsubmit="return confirm('Apakah Anda yakin ingin menghapus kamera ini?');">
+                            <button type="submit" class="text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 p-2 rounded-lg transition" title="Hapus Kamera">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="px-6 py-10 text-center text-slate-500 font-medium">Belum ada kamera yang didaftarkan. Klik tombol Tambah Kamera atau Tambah NVR di atas.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+document.addEventListener('alpine:init', () => {
+    Alpine.data('cameraManager', () => ({
+        showModal: false,
+        showAdoptModal: false,
+        showNvrModal: false,
+        showScannerBox: false,
+        showPass: false,
+        showNvrPass: false,
+        editMode: false,
+        scanning: false,
+        scanDone: false,
+        scanMode: 'auto', // 'auto' or 'range'
+        rangeStart: '192.168.1.50',
+        rangeEnd: '192.168.1.60',
+        scanResults: [],
+        lastSelectedIp: '',
+        adoptData: {
+            ip: '',
+            brand: '',
+            mac: '',
+            serial_number: '',
+            onvif: false,
+            name: '',
+            code: ''
+        },
+        nvrData: {
+            name: '',
+            ip: '',
+            port: 554,
+            serial_number: '',
+            brand: 'hikvision',
+            user: 'admin',
+            code: '',
+            channel_count: 4
+        },
+        currentCam: {
+            id: null,
+            name: '',
+            ip: '192.168.1.50',
+            port: 554,
+            serial_number: '',
+            brand: 'ezviz',
+            channel: 1,
+            user: 'admin',
+            code: '',
+            group_id: '',
+            is_recording: false,
+            manual_urls: false,
+            custom_main: '',
+            custom_sub: ''
+        },
+        statuses: {},
+        
+        init() {
+            this.fetchStatus();
+            setInterval(() => this.fetchStatus(), 3000);
+            this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+        },
+
+        toggleScanner() {
+            this.showScannerBox = !this.showScannerBox;
+            this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+        },
+
+        setPresetRange(start, end) {
+            let base = this.rangeStart.split('.').slice(0, 3).join('.') || '192.168.1';
+            this.rangeStart = base + '.' + start;
+            this.rangeEnd = base + '.' + end;
+        },
+
+        openAddModal() {
+            this.editMode = false;
+            this.showScannerBox = false;
+            this.scanDone = false;
+            this.scanResults = [];
+            this.currentCam = {
+                id: null,
+                name: 'Kamera Baru',
+                ip: this.lastSelectedIp || '192.168.1.53',
+                port: 554,
+                serial_number: '',
+                brand: 'ezviz',
+                channel: 1,
+                user: 'admin',
+                code: '',
+                group_id: '',
+                is_recording: false,
+                manual_urls: false,
+                custom_main: '',
+                custom_sub: ''
+            };
+            this.showPass = false;
+            this.showModal = true;
+            this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+        },
+
+        openEditModal(id, name, stream_url, sub_stream_url, group_id, is_recording, serial_number = '') {
+            this.editMode = true;
+            this.showScannerBox = false;
+            this.scanDone = false;
+            this.scanResults = [];
+
+            let ipMatch = stream_url.match(/@([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})/);
+            let ip = ipMatch ? ipMatch[1] : '192.168.1.50';
+
+            let portMatch = stream_url.match(/:([0-9]{2,5})\//);
+            let port = portMatch ? parseInt(portMatch[1]) : 554;
+
+            let authMatch = stream_url.match(/rtsp:\/\/([^:]+):([^@]+)@/);
+            let user = authMatch ? authMatch[1] : 'admin';
+            let code = authMatch ? authMatch[2] : '';
+
+            let brand = 'ezviz';
+            let lower = stream_url.toLowerCase();
+            if (lower.includes('realmonitor')) brand = 'dahua';
+            else if (lower.includes('channels/')) brand = 'hikvision';
+            else if (lower.includes('stream1')) brand = 'generic';
+
+            let ch = 1;
+            let chMatch = stream_url.match(/ch([0-9]+)/i) || stream_url.match(/channel=([0-9]+)/i) || stream_url.match(/Channels\/([0-9]+)/i);
+            if (chMatch) {
+                let parsed = parseInt(chMatch[1]);
+                ch = parsed > 100 ? Math.floor(parsed / 100) : parsed;
+            }
+
+            this.currentCam = {
+                id: id,
+                name: name,
+                ip: ip,
+                port: port,
+                serial_number: serial_number || '',
+                brand: brand,
+                channel: ch || 1,
+                user: user,
+                code: code,
+                group_id: group_id,
+                is_recording: is_recording,
+                manual_urls: false,
+                custom_main: stream_url,
+                custom_sub: sub_stream_url
+            };
+            this.showPass = false;
+            this.showModal = true;
+            this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+        },
+
+        getCamStreamUrl(type) {
+            let user = this.currentCam.user || 'admin';
+            let code = this.currentCam.code || 'VERIF_CODE';
+            let ip = this.currentCam.ip || '192.168.1.50';
+            let port = this.currentCam.port || 554;
+            let brand = this.currentCam.brand;
+            let ch = this.currentCam.channel || 1;
+
+            if (brand === 'ezviz') {
+                if (type === 'main') return `rtsp://${user}:${code}@${ip}:${port}/h264/ch${ch}/main/av_stream`;
+                return `rtsp://${user}:${code}@${ip}:${port}/h264/ch${ch}/sub/av_stream`;
+            }
+            if (brand === 'dahua') {
+                if (type === 'main') return `rtsp://${user}:${code}@${ip}:${port}/cam/realmonitor?channel=${ch}&subtype=0`;
+                return `rtsp://${user}:${code}@${ip}:${port}/cam/realmonitor?channel=${ch}&subtype=1`;
+            }
+            if (brand === 'hikvision') {
+                let main_ch = `${ch}01`;
+                let sub_ch = `${ch}02`;
+                if (type === 'main') return `rtsp://${user}:${code}@${ip}:${port}/Streaming/Channels/${main_ch}`;
+                return `rtsp://${user}:${code}@${ip}:${port}/Streaming/Channels/${sub_ch}`;
+            }
+            if (type === 'main') return `rtsp://${user}:${code}@${ip}:${port}/stream1`;
+            return `rtsp://${user}:${code}@${ip}:${port}/stream2`;
+        },
+
+        updateCamUrls() {
+            this.currentCam.custom_main = this.getCamStreamUrl('main');
+            this.currentCam.custom_sub = this.getCamStreamUrl('sub');
+        },
+
+        openNvrModal(dev = null) {
+            let ip = dev ? dev.ip : (this.lastSelectedIp || '192.168.1.100');
+            let brand = 'hikvision';
+            let code = dev && dev.verif_code ? dev.verif_code : '';
+            if (dev && dev.brand) {
+                let b = dev.brand.toLowerCase();
+                if (b.includes('dahua') || b.includes('imou')) brand = 'dahua';
+                else if (b.includes('xm') || b.includes('xiongmai')) brand = 'xiongmai';
+            }
+            this.nvrData = {
+                name: dev ? (dev.brand.split('/')[0].trim() + ' NVR (' + ip + ')') : 'NVR Utama',
+                ip: ip,
+                port: 554,
+                serial_number: dev && dev.serial_number ? dev.serial_number : '',
+                brand: brand,
+                user: 'admin',
+                code: code,
+                channel_count: 4
+            };
+            this.showNvrPass = false;
+            this.showNvrModal = true;
+            this.showModal = false;
+            this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+        },
+
+        getNvrPreviewUrl(ch) {
+            let user = this.nvrData.user || 'admin';
+            let code = this.nvrData.code || '******';
+            let ip = this.nvrData.ip || '192.168.1.100';
+            let port = this.nvrData.port || 554;
+            let brand = this.nvrData.brand;
+
+            if (brand === 'hikvision') return `rtsp://${user}:${code}@${ip}:${port}/Streaming/Channels/${ch}01`;
+            if (brand === 'dahua') return `rtsp://${user}:${code}@${ip}:${port}/cam/realmonitor?channel=${ch}&subtype=0`;
+            if (brand === 'xiongmai') return `rtsp://${user}:${code}@${ip}:${port}/user=${user}_channel=${ch}_stream=0.sdp`;
+            if (brand === 'uniview') return `rtsp://${user}:${code}@${ip}:${port}/unicast/c${ch}/s0/live`;
+            return `rtsp://${user}:${code}@${ip}:${port}/ch${ch}/main/av_stream`;
+        },
+
+        openAdoptModal(dev) {
+            this.adoptData = {
+                ip: dev.ip,
+                brand: dev.brand,
+                mac: dev.mac || 'N/A',
+                serial_number: dev.serial_number || '',
+                onvif: dev.onvif || false,
+                name: dev.brand.split('/')[0].trim() + ' Cam (' + dev.ip + ')',
+                code: dev.verif_code || ''
+            };
+            this.showPass = false;
+            this.showAdoptModal = true;
+            this.showModal = false;
+            this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+        },
+
+        getPassLabel(brand) {
+            brand = (brand || '').toLowerCase();
+            if (brand.includes('ezviz')) return 'Kode Verifikasi (6 Huruf)';
+            if (brand.includes('imou') || brand.includes('dahua')) return 'Safety Code / Password';
+            return 'Password Kamera';
+        },
+
+        getPassPlaceholder(brand) {
+            brand = (brand || '').toLowerCase();
+            if (brand.includes('ezviz')) return 'Contoh: XXXXXX';
+            if (brand.includes('imou') || brand.includes('dahua')) return 'Contoh: XXXXXXXX';
+            return 'Password admin';
+        },
+
+        getPassHelp(brand) {
+            brand = (brand || '').toLowerCase();
+            if (brand.includes('ezviz')) {
+                return 'Kode Verifikasi 6 huruf kapital tertera di stiker fisik bawah/belakang kamera Ezviz Anda (Verification Code).';
+            }
+            if (brand.includes('imou') || brand.includes('dahua')) {
+                return 'Safety Code tertera pada stiker kode QR di bagian bawah kamera Imou Anda.';
+            }
+            return 'Masukkan password akun kamera Anda. Username otomatis menggunakan admin.';
+        },
+
+        async runScan() {
+            this.scanning = true;
+            this.scanDone = false;
+            this.scanResults = [];
+            try {
+                let url = '/api/discover-cameras';
+                if (this.scanMode === 'range') {
+                    url += `?start_ip=${encodeURIComponent(this.rangeStart.trim())}&end_ip=${encodeURIComponent(this.rangeEnd.trim())}`;
+                }
+                let res = await fetch(url);
+                let data = await res.json();
+                if (res.status === 501) alert(data.message);
+                this.scanResults = data.devices || [];
+            } catch (e) {
+                console.error(e);
+                alert('Gagal memindai jaringan: ' + e.message);
+            } finally {
+                this.scanning = false;
+                this.scanDone = true;
+                this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+            }
+        },
+
+        useDevice(dev) {
+            this.lastSelectedIp = dev.ip;
+            this.currentCam.ip = dev.ip;
+            this.currentCam.port = 554;
+            
+            let b = (dev.brand || '').toLowerCase();
+            if (b.includes('ezviz')) this.currentCam.brand = 'ezviz';
+            else if (b.includes('dahua') || b.includes('imou')) this.currentCam.brand = 'dahua';
+            else if (b.includes('hikvision')) this.currentCam.brand = 'hikvision';
+            else this.currentCam.brand = 'generic';
+
+            if (dev.verif_code) {
+                this.currentCam.code = dev.verif_code;
+            }
+            if (dev.serial_number) {
+                this.currentCam.serial_number = dev.serial_number;
+            }
+            this.currentCam.name = dev.brand.split('/')[0].trim() + ' (' + dev.ip + ')';
+            this.updateCamUrls();
+            this.showScannerBox = false;
+            this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+        },
+
+        fetchStatus() {
+            fetch('/api/camera_statuses')
+                .then(res => res.json())
+                .then(data => {
+                    this.statuses = data;
+                })
+                .catch(err => console.error("Error fetching statuses:", err));
+        }
+    }));
+});
+</script>
+{% endblock %}

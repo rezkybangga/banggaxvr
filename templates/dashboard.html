@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block header %}Dashboard{% endblock %}
+{% block actions %}
+<div class="actions">
+    <a href="/cameras"><i data-lucide="plus"></i> Kamera & NVR</a>
+    <a href="/cctv-viewer"><i data-lucide="monitor-play"></i> Buka CCTV</a>
+</div>
+{% endblock %}
+{% block content %}
+<div class="overview">
+    <div class="metrics">
+        {% for label, value, icon, href, tone in [
+            ('Total kamera', cameras|length, 'camera', '/cameras', 'blue'),
+            ('Sedang merekam', '–' if cameras else 0, 'video', '/playback', 'green'),
+            ('Grup kamera', groups|length, 'folder-open', '/camera-groups', 'orange')] %}
+        <a class="panel metric {{ tone }}" href="{{ href }}">
+            <div><h2>{{ label }}</h2><strong {% if loop.index == 2 %}id="recording"{% endif %}>{{ value }}</strong></div>
+            <span><i data-lucide="{{ icon }}"></i></span>
+        </a>
+        {% endfor %}
+    </div>
+    <div class="reports">
+        <section class="panel">
+            <div class="panel-title"><h2>Status kamera</h2><small id="updated">{{ 'Memuat…' if cameras else 'Belum ada kamera' }}</small></div>
+            {% for key, label in [('live','Live'), ('idle','Siaga'), ('pending','Menghubungkan'), ('off','Terhenti / error')] %}
+            <div class="bar-row {{ key }}">
+                <span>{{ label }}</span><div><b id="{{ key }}"></b></div><output>{{ '–' if cameras else 0 }}</output>
+            </div>
+            {% endfor %}
+        </section>
+        <section class="panel">
+            <div class="panel-title"><h2>Disk rekaman</h2><a href="/storage-settings">Kelola <i data-lucide="arrow-up-right"></i></a></div>
+            {% if disk %}
+            <div class="capacity">
+                <div class="ring-chart" style="--used:{{ disk.percent }}%"><strong>{{ disk.percent }}%</strong></div>
+                <div><p>Terpakai</p><b>{{ disk.used }}</b><p>Tersedia</p><b>{{ disk.free }}</b></div>
+            </div>
+            <p class="disk-total">Kapasitas total {{ disk.total }}</p>
+            {% else %}<p class="empty">Kapasitas disk tidak tersedia.</p>{% endif %}
+        </section>
+    </div>
+    <section class="panel">
+        <div class="panel-title"><h2>Daftar kamera</h2><a href="/cameras">Kelola kamera <i data-lucide="arrow-right"></i></a></div>
+        {% if cameras %}
+        <div class="camera-list">
+            <table>
+                <thead><tr><th>Nama kamera</th><th>Grup</th><th>Status</th></tr></thead>
+                <tbody>
+                {% for camera in cameras %}
+                <tr><td><i data-lucide="cctv"></i>{{ camera.name }}</td><td>{{ groups.get(camera.group_id, 'Tanpa grup') }}</td>
+                    <td><span class="state" data-camera="{{ camera.id }}">–</span></td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="empty">Belum ada kamera. <a href="/cameras">Tambahkan kamera pertama</a></p>
+        {% endif %}
+    </section>
+</div>
+{% if cameras %}<script src="/static/dashboard.js?v=1" defer></script>{% endif %}
+{% endblock %}

@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block header %}Playback Archives{% endblock %}
+{% block content %}
+<div x-data="playbackManager()" class="flex flex-col md:flex-row gap-6 h-[calc(100vh-8rem)]">
+
+    <!-- Left Sidebar: Camera List & Calendar -->
+    <div class="w-full md:w-80 flex flex-col gap-4">
+        
+        <div class="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl p-4 shadow-sm">
+            <h3 class="font-bold text-sm tracking-wide uppercase mb-3"><i class="fas fa-calendar-alt mr-2"></i> Select Date</h3>
+            <input type="date" x-model="selectedDate" @change="fetchVideos()" class="w-full p-2.5 bg-gray-500/10 border border-[var(--border)] rounded-xl focus:outline-none focus:border-[var(--accent)] text-[var(--text-base)]">
+        </div>
+
+        <div class="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl p-4 shadow-sm flex-1 flex flex-col overflow-hidden">
+            <h3 class="font-bold text-sm tracking-wide uppercase mb-3"><i class="fas fa-video mr-2"></i> Select Camera</h3>
+            <div class="flex-1 overflow-y-auto space-y-2 pr-1">
+                {% for camera in cameras %}
+                <button @click="selectCamera({{ camera.id }}, '{{ camera.name|replace("'", "\\'") }}')" 
+                     class="w-full text-left p-3 rounded-xl border transition-all flex items-center gap-3 group"
+                     :class="selectedCam === {{ camera.id }} ? 'bg-[var(--accent)]/10 border-[var(--accent)] text-[var(--accent)]' : 'border-[var(--border)] hover:bg-[var(--accent)]/5'">
+                    <div class="w-8 h-8 rounded-lg flex items-center justify-center transition-colors"
+                         :class="selectedCam === {{ camera.id }} ? 'bg-[var(--accent)] text-white' : 'bg-gray-500/20 text-[var(--text-base)] group-hover:text-[var(--accent)]'">
+                        <i class="fas fa-camera"></i>
+                    </div>
+                    <div class="overflow-hidden">
+                        <p class="font-bold text-sm truncate">{{ camera.name }}</p>
+                        <p class="text-xs opacity-70">Cam {{ camera.id }}</p>
+                    </div>
+                </button>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Playback Area -->
+    <div class="flex-1 flex flex-col gap-4">
+        
+        <!-- Video Player -->
+        <div class="bg-black border border-[var(--border)] rounded-2xl shadow-xl relative overflow-hidden flex flex-col justify-center items-center h-2/3 md:h-3/4">
+            <div x-show="!activeVideoUrl" class="text-center text-gray-500">
+                <i class="fas fa-film text-6xl mb-4 opacity-30"></i>
+                <h2 class="text-xl font-bold text-gray-400">No Video Selected</h2>
+                <p class="text-sm mt-2">Select a camera and a video file from the timeline below.</p>
+            </div>
+            <video x-show="activeVideoUrl" :src="activeVideoUrl" controls autoplay class="w-full h-full object-contain"></video>
+            
+            <div x-show="activeVideoUrl" class="absolute top-4 left-4 bg-black/60 backdrop-blur text-white px-3 py-1.5 rounded-lg text-sm font-bold shadow-lg border border-white/10 flex items-center gap-2">
+                <i class="fas fa-play-circle text-red-500"></i>
+                <span x-text="activeCamName"></span>
+            </div>
+        </div>
+
+        <!-- Timeline / Files List -->
+        <div class="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl p-4 shadow-sm flex-1 overflow-hidden flex flex-col">
+            <h3 class="font-bold text-sm tracking-wide uppercase mb-3"><i class="fas fa-list mr-2"></i> Recordings on <span x-text="selectedDate" class="text-[var(--accent)]"></span></h3>
+            
+            <div class="flex-1 overflow-x-auto">
+                <div x-show="isLoading" class="text-center py-6 text-[var(--text-muted)] animate-pulse">
+                    <i class="fas fa-circle-notch fa-spin text-2xl mb-2"></i><br>Searching recordings...
+                </div>
+                
+                <div x-show="!isLoading && videoFiles.length === 0" class="text-center py-6 text-[var(--text-muted)] border border-dashed rounded-xl">
+                    <i class="fas fa-folder-open text-2xl mb-2 opacity-50"></i><br>No recordings found for this date.
+                </div>
+                
+                <div x-show="!isLoading && videoFiles.length > 0" class="flex gap-4 pb-2">
+                    <template x-for="file in videoFiles" :key="file.filename">
+                        <div @click="playVideo(file)" class="min-w-[200px] bg-gray-500/5 border hover:border-[var(--accent)] rounded-xl p-3 cursor-pointer transition group relative"
+                             :class="activeVideoUrl === file.url ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/30' : 'border-[var(--border)]'">
+                            <div class="aspect-video bg-black rounded-lg mb-3 flex items-center justify-center relative overflow-hidden">
+                                <i class="fas fa-play text-white/50 group-hover:text-white group-hover:scale-125 transition-all text-2xl z-10"></i>
+                                <div class="absolute inset-0 bg-gradient-to-t from-blue-900/40 to-transparent"></div>
+                            </div>
+                            <p class="font-bold text-sm text-[var(--text-base)] truncate" x-text="formatTime(file.filename)"></p>
+                            <p class="text-xs text-[var(--text-muted)] mt-1" x-text="formatSize(file.size)"></p>
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<script>
+document.addEventListener('alpine:init', () => {
+    Alpine.data('playbackManager', () => ({
+        selectedDate: new Date().toISOString().split('T')[0],
+        selectedCam: null,
+        activeCamName: '',
+        videoFiles: [],
+        activeVideoUrl: null,
+        isLoading: false,
+
+        init() {
+            {% if cameras|length > 0 %}
+            this.selectCamera({{ cameras[0].id }}, '{{ cameras[0].name|replace("'", "\\'") }}');
+            {% endif %}
+        },
+
+        selectCamera(id, name) {
+            this.selectedCam = id;
+            this.activeCamName = name;
+            this.fetchVideos();
+        },
+
+        async fetchVideos() {
+            if (!this.selectedCam || !this.selectedDate) return;
+            this.isLoading = true;
+            this.videoFiles = [];
+            this.activeVideoUrl = null;
+            
+            try {
+                // Fetch from our new API route
+                let res = await fetch('/api/playback/files/' + this.selectedCam + '/' + this.selectedDate);
+                this.videoFiles = await res.json();
+            } catch (e) {
+                console.error(e);
+            }
+            this.isLoading = false;
+        },
+
+        playVideo(file) {
+            this.activeVideoUrl = file.url;
+        },
+
+        formatTime(filename) {
+            // expects cam_ID_YYYYMMDD_HHMMSS.mp4
+            let match = filename.match(/_(\d{2})(\d{2})(\d{2})\.mp4$/);
+            if (match) {
+                return match[1] + ':' + match[2] + ':' + match[3];
+            }
+            return filename;
+        },
+
+        formatSize(bytes) {
+            if (bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+        }
+    }))
+})
+</script>
+{% endblock %}

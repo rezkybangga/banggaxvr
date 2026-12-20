@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% block header %}Camera Groups{% endblock %}
+{% block content %}
+<div x-data="groupManager()">
+    <div class="flex justify-end mb-6">
+        <button @click="showModal = true; editMode = false; currentGroup = {name: '', description: '', cameras: []}" class="bg-gradient-to-r from-[var(--accent)] to-blue-600 text-white px-6 py-2.5 rounded-xl font-bold shadow-lg shadow-[var(--accent)]/30 hover:scale-105 transition-transform flex items-center gap-2">
+            <i class="fas fa-layer-group"></i> Create New Group
+        </button>
+    </div>
+
+    <!-- Modal -->
+    <div x-show="showModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center" style="display: none;">
+        <div @click.away="showModal = false" class="bg-[var(--bg-surface)] w-full max-w-md p-6 rounded-2xl shadow-2xl border border-[var(--border)] max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold" x-text="editMode ? 'Manage Group' : 'Create Group'"></h3>
+                <button @click="showModal = false" class="text-gray-400 hover:text-red-500"><i class="fas fa-times text-xl"></i></button>
+            </div>
+            <form :action="editMode ? '/api/camera-groups/edit/' + currentGroup.id : '/camera-groups'" method="POST" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-semibold mb-1 text-[var(--text-muted)]">Group Name</label>
+                    <input type="text" name="name" :value="currentGroup.name" required class="w-full p-2.5 bg-transparent border border-[var(--border)] rounded-lg focus:outline-none focus:border-[var(--accent)] text-[var(--text-base)]">
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold mb-1 text-[var(--text-muted)]">Description</label>
+                    <input type="text" name="description" :value="currentGroup.description" class="w-full p-2.5 bg-transparent border border-[var(--border)] rounded-lg focus:outline-none focus:border-[var(--accent)] text-[var(--text-base)]">
+                </div>
+                
+                <div x-show="editMode" class="mt-4 border-t border-[var(--border)] pt-4">
+                    <label class="block text-sm font-bold mb-3 text-[var(--text-base)]"><i class="fas fa-video text-[var(--accent)] mr-2"></i>Select Cameras for this Group</label>
+                    <div class="space-y-2 max-h-48 overflow-y-auto pr-2">
+                        {% for camera in cameras %}
+                        <label class="flex items-center gap-3 p-3 hover:bg-[var(--accent)]/5 rounded-xl cursor-pointer transition border border-[var(--border)]">
+                            <input type="checkbox" name="cameras[]" value="{{ camera.id }}" class="w-5 h-5 text-[var(--accent)] bg-transparent border-[var(--border)] rounded"
+                                   :checked="currentGroup.cameras.includes({{ camera.id }})">
+                            <div class="flex items-center gap-2">
+                                <div class="w-8 h-8 rounded-full bg-blue-500/10 flex items-center justify-center text-blue-500"><i class="fas fa-camera text-sm"></i></div>
+                                <div>
+                                    <span class="text-sm font-bold text-[var(--text-base)] block">{{ camera.name }}</span>
+                                    <span class="text-xs text-[var(--text-muted)]">Cam ID: {{ camera.id }}</span>
+                                </div>
+                            </div>
+                        </label>
+                        {% else %}
+                        <p class="text-sm text-[var(--text-muted)] italic text-center p-4 border border-dashed rounded-xl">No cameras exist yet.</p>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="pt-6 flex justify-end gap-3">
+                    <button type="button" @click="showModal = false" class="px-5 py-2.5 rounded-xl font-bold bg-gray-500/10 hover:bg-gray-500/20 transition">Cancel</button>
+                    <button type="submit" class="bg-gradient-to-r from-[var(--accent)] to-blue-600 text-white px-6 py-2.5 rounded-xl font-bold shadow-lg hover:shadow-xl transition">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Cards Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {% for group in groups %}
+        <!-- Fancy Group Card -->
+        <div class="bg-[var(--bg-surface)] rounded-2xl shadow-md border border-[var(--border)] hover:shadow-xl hover:border-[var(--accent)]/50 transition-all duration-300 relative group overflow-hidden flex flex-col">
+            
+            <!-- Top Gradient Decoration -->
+            <div class="h-2 bg-gradient-to-r from-[var(--accent)] to-blue-400 w-full absolute top-0 left-0"></div>
+            
+            <!-- Action Buttons (Hover Reveal) -->
+            <div class="absolute top-4 right-4 flex gap-2 opacity-0 group-hover:opacity-100 transition duration-300 z-10 translate-x-4 group-hover:translate-x-0">
+                <button @click="openEdit({{ group.id }}, '{{ group.name|replace("'", "\\'") }}', '{{ group.description|replace("'", "\\'") }}', [
+                    {% for cam in cameras %}{% if cam.group_id == group.id %}{{ cam.id }},{% endif %}{% endfor %}
+                ])" class="w-9 h-9 rounded-full bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white shadow flex items-center justify-center transition-colors"><i class="fas fa-pen text-sm"></i></button>
+                <form action="/api/camera-groups/delete/{{ group.id }}" method="POST" onsubmit="return confirm('Delete this group? Cameras inside will not be deleted.');" class="inline">
+                    <button type="submit" class="w-9 h-9 rounded-full bg-red-50 text-red-500 hover:bg-red-500 hover:text-white shadow flex items-center justify-center transition-colors"><i class="fas fa-trash text-sm"></i></button>
+                </form>
+            </div>
+            
+            <div class="p-6 flex-1 flex flex-col">
+                <!-- Icon & Header -->
+                <div class="flex items-start gap-4 mb-5">
+                    <div class="relative">
+                        <!-- Main Icon -->
+                        <div class="w-16 h-16 bg-gradient-to-br from-[var(--accent)] to-indigo-600 rounded-2xl flex items-center justify-center text-white text-2xl shadow-lg shadow-[var(--accent)]/20">
+                            <i class="fas fa-network-wired"></i>
+                        </div>
+                        <!-- Mini Badge Icon -->
+                        <div class="absolute -bottom-2 -right-2 w-8 h-8 bg-[var(--bg-base)] rounded-full flex items-center justify-center border-2 border-[var(--border)] shadow-sm text-gray-500">
+                            <i class="fas fa-video text-xs"></i>
+                        </div>
+                    </div>
+                    <div class="flex-1 pt-1">
+                        <h4 class="font-extrabold text-xl mb-1 text-[var(--text-base)] line-clamp-1">{{ group.name }}</h4>
+                        <p class="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">Monitoring Node</p>
+                    </div>
+                </div>
+                
+                <!-- Description -->
+                <p class="text-sm text-[var(--text-muted)] mb-6 flex-1 line-clamp-2">
+                    {{ group.description or "No description provided for this group." }}
+                </p>
+                
+                <!-- Footer & Count -->
+                <div class="mt-auto border-t border-[var(--border)] pt-4 flex items-center justify-between">
+                    <div class="flex -space-x-2">
+                        {% set count = namespace(value=0) %}
+                        {% for cam in cameras %}
+                            {% if cam.group_id == group.id %}
+                                {% set count.value = count.value + 1 %}
+                                {% if count.value <= 3 %}
+                                <div class="w-8 h-8 rounded-full bg-gray-100 border-2 border-white flex items-center justify-center text-blue-600 text-xs shadow-sm z-[{{ 3-count.value }}] relative">
+                                    <i class="fas fa-camera"></i>
+                                </div>
+                                {% endif %}
+                            {% endif %}
+                        {% endfor %}
+                        {% if count.value > 3 %}
+                        <div class="w-8 h-8 rounded-full bg-gray-200 border-2 border-white flex items-center justify-center text-gray-600 text-xs font-bold shadow-sm relative z-0">
+                            +{{ count.value - 3 }}
+                        </div>
+                        {% endif %}
+                        {% if count.value == 0 %}
+                        <div class="w-8 h-8 rounded-full bg-gray-100 border-2 border-white flex items-center justify-center text-gray-400 text-xs shadow-sm">
+                            <i class="fas fa-ban"></i>
+                        </div>
+                        {% endif %}
+                    </div>
+                    
+                    <span class="px-3 py-1 bg-blue-50 text-blue-600 font-bold text-xs rounded-full border border-blue-100 shadow-sm">
+                        {{ count.value }} Camera(s)
+                    </span>
+                </div>
+            </div>
+        </div>
+        {% else %}
+        <div class="col-span-1 md:col-span-2 lg:col-span-3 flex flex-col items-center justify-center py-20 bg-[var(--bg-surface)] border-2 border-dashed border-[var(--border)] rounded-3xl">
+            <div class="w-24 h-24 bg-gray-500/5 rounded-full flex items-center justify-center text-4xl text-[var(--text-muted)] mb-4">
+                <i class="fas fa-cubes"></i>
+            </div>
+            <h3 class="text-xl font-bold text-[var(--text-base)] mb-2">No Groups Created</h3>
+            <p class="text-[var(--text-muted)] mb-6 text-center max-w-md">Create your first camera group to organize your CCTV streams by location, building, or department.</p>
+            <button @click="showModal = true; editMode = false; currentGroup = {name: '', description: '', cameras: []}" class="bg-[var(--accent)] text-white px-6 py-3 rounded-xl font-bold shadow-lg hover:shadow-xl transition-shadow flex items-center gap-2">
+                <i class="fas fa-plus"></i> Create Group
+            </button>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<script>
+document.addEventListener('alpine:init', () => {
+    Alpine.data('groupManager', () => ({
+        showModal: false,
+        editMode: false,
+        currentGroup: {name: '', description: '', cameras: []},
+        
+        openEdit(id, name, desc, cams) {
+            this.currentGroup = {
+                id: id,
+                name: name,
+                description: desc,
+                cameras: cams
+            };
+            this.editMode = true;
+            this.showModal = true;
+        }
+    }))
+})
+</script>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block header %}Incident Logs{% endblock %}
+{% block content %}
+<div class="bg-white p-6 rounded-lg shadow-sm border border-gray-100">
+    <table class="w-full text-left">
+        <tr class="border-b"><th class="py-2">Date</th><th>Camera ID</th><th>Event</th></tr>
+        {% for log in logs %}
+        <tr class="border-b text-sm">
+            <td class="py-2">{{ log.created_at }}</td>
+            <td>{{ log.camera_id }}</td>
+            <td><span class="text-red-500 font-bold">{{ log.event_type }}</span></td>
+        </tr>
+        {% else %}<tr><td colspan="3" class="py-4 text-center text-gray-500">No logs found.</td></tr>{% endfor %}
+    </table>
+</div>
+{% endblock %}

@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+{% set viewer = 'cctv' in request.path %}
+<html lang="id" class="{{ 'dark' if viewer else 'light' }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>BanggaXVR - Enterprise Video Surveillance</title>
+
+    <!-- PWA & Mobile Web App Manifest -->
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="{{ '#080C14' if viewer else '#6571ff' }}">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="application-name" content="BanggaXVR">
+
+    <!-- Apple iOS / iPhone Safari PWA Support -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="BanggaXVR">
+    <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">
+    <link rel="apple-touch-icon" sizes="152x152" href="/static/icons/icon-192.png">
+    <link rel="apple-touch-icon" sizes="192x192" href="/static/icons/icon-192.png">
+    <link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Figtree', 'system-ui', '-apple-system', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
+                    },
+                    colors: {
+                        laravel: {
+                            50: '#fff1f0',
+                            100: '#ffe1de',
+                            200: '#ffc8c2',
+                            300: '#ffa196',
+                            400: '#ff6c5c',
+                            500: '#FF2D20', // Official Laravel Red
+                            600: '#ed1c0d',
+                            700: '#c81306',
+                            800: '#a51308',
+                            900: '#88170e',
+                            950: '#4b0704',
+                        },
+                        dark: {
+                            base: '#0B0F19',
+                            surface: '#111827',
+                            card: '#161F30',
+                            border: '#1F293D'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Laravel Official Typography: Figtree & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,300..900;1,300..900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Modern Lucide Icons (Official Modern Laravel / Livewire / Inertia icon set) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- Fallback FontAwesome 6 for legacy compatibility -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
+    
+    <!-- Alpine.js -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+    {% if viewer %}
+    <style>
+        :root {--bg-base:#0B0F19;--bg-surface:#111827;--bg-card:#161F30;--text-base:#F8FAFC;--text-muted:#94A3B8;--border:#1F293D;--accent:#FF2D20}
+        body {background:var(--bg-base);color:var(--text-base)}
+    </style>
+    {% else %}
+    <link rel="stylesheet" href="/static/admin.css?v=1">
+    {% endif %}
+</head>
+<body class="antialiased {{ 'min-h-screen flex' if viewer else 'admin' }}">
+    {% if not viewer %}
+    {% set sections = [
+        ('Monitoring', [('/', 'layout-dashboard', 'Dashboard'), ('/cctv-viewer','monitor-play','CCTV Multi-Viewer'), ('/mobile','smartphone','Mobile Hub')]),
+        ('Perangkat', [('/cameras','camera','Kamera & NVR'), ('/cloud-integration','cloud','Integrasi Cloud'), ('/camera-groups','folder-tree','Grup Kamera'), ('/floor-plans','map','Denah Lokasi'), ('/incident-logs','shield-alert','Log Insiden')]),
+        ('Sistem & Rekaman', [('/playback','circle-play','Pemutaran Video'), ('/storage-settings','hard-drive','Penyimpanan'), ('/users','users','Manajemen User')])
+    ] %}
+    <aside id="sidebar">
+        <div class="brandbar">
+            <a class="brand" href="/">Bangga<span>XVR</span></a>
+            <button aria-label="Tutup menu" aria-controls="sidebar" class="menu-toggle"><i data-lucide="menu"></i></button>
+        </div>
+        <nav aria-label="Menu utama">
+            {% for section, links in sections %}
+            <section>
+                <h3>{{ section }}</h3>
+                {% for href, icon, label in links %}
+                <a href="{{ href }}" {% if request.path == href %}aria-current="page"{% endif %}><i data-lucide="{{ icon }}"></i>{{ label }}</a>
+                {% endfor %}
+            </section>
+            {% endfor %}
+            <p id="no-match" hidden>Menu tidak ditemukan</p>
+        </nav>
+    </aside>
+    <button id="shade" aria-label="Tutup navigasi" tabindex="-1"></button>
+    {% endif %}
+    <main class="{{ 'flex-1 flex flex-col min-w-0 overflow-y-auto' if viewer }}">
+        {% if not viewer %}
+        <header class="topbar">
+            <button class="menu-toggle" aria-controls="sidebar" aria-label="Buka menu"><i data-lucide="menu"></i></button>
+            <label class="menu-search"><i data-lucide="search"></i><input type="search" id="find-menu" aria-label="Cari menu" placeholder="Cari menu..."></label>
+            <div class="tools">
+                <a href="/playback" title="Pemutaran video"><i data-lucide="history"></i></a>
+                <a href="/storage-settings" title="Pengaturan penyimpanan"><i data-lucide="settings"></i></a>
+                {% set username = current_user.username if current_user.is_authenticated else 'Admin' %}
+                <span class="avatar">{{ username[:1]|upper }}</span><span class="username">{{ username }}</span>
+                <a href="/logout" title="Keluar"><i data-lucide="log-out"></i></a>
+            </div>
+        </header>
+        <script src="/static/navigation.js?v=1" defer></script>
+        {% endif %}
+        <div class="{{ 'flex-1 w-full p-0 m-0 h-full max-w-none' if viewer else 'page' }}">
+            {% if not viewer %}
+            <div class="page-title">
+                <h1>{% block header %}BanggaXVR{% endblock %}</h1>
+                {% block actions %}{% endblock %}
+            </div>
+            {% endif %}
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+
+    <!-- Initialize Modern Lucide Vector Icons & Register PWA Service Worker -->
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            if (window.lucide) {
+                window.lucide.createIcons();
+            }
+        });
+        document.addEventListener('alpine:initialized', () => {
+            if (window.lucide) {
+                window.lucide.createIcons();
+            }
+        });
+
+        // Register Progressive Web App Service Worker (for iPhone, Android, and Desktop)
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js', { scope: '/' })
+                    .then(reg => {
+                        console.log('BanggaXVR PWA Service Worker Ready:', reg.scope);
+                    })
+                    .catch(err => {
+                        console.warn('BanggaXVR PWA Service Worker Error:', err);
+                    });
+            });
+        }
+    </script>
+</body>
+</html>

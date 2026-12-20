@@ -1,0 +1,6 @@
+Flask
+Flask-SQLAlchemy
+mysql-connector-python
+opencv-python
+onvif-zeep
+requests

@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>BanggaXVR Mobile - Imou Edition</title>
+
+    <!-- PWA & Mobile Web App Manifest -->
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#F2F5FA">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="application-name" content="BanggaXVR">
+
+    <!-- Apple iOS / iPhone Safari Native App Feel -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="BanggaXVR">
+    <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+    <link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Figtree', 'system-ui', '-apple-system', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
+                    },
+                    colors: {
+                        imou: {
+                            orange: '#F97316',
+                            orangeDark: '#EA580C',
+                            blue: '#3B82F6',
+                            bg: '#F2F5FA',
+                            card: '#FFFFFF',
+                            text: '#1E293B',
+                            subtext: '#64748B'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Typography: Figtree & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,300..900;1,300..900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Modern Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- Alpine.js -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Figtree', sans-serif;
+            background-color: #F2F5FA;
+            color: #1E293B;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+        /* iPhone Safe Area Utilities */
+        .pt-safe { padding-top: max(12px, env(safe-area-inset-top)); }
+        .pb-safe { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+        .pl-safe { padding-left: max(12px, env(safe-area-inset-left)); }
+        .pr-safe { padding-right: max(12px, env(safe-area-inset-right)); }
+        
+        /* Sleek mobile scrollbar */
+        ::-webkit-scrollbar { width: 0px; height: 0px; }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden select-none bg-[#F2F5FA] flex flex-col justify-between" x-data="imouMobileApp()">
+
+    <!-- ========================================== -->
+    <!-- SCREEN 1: LANDSCAPE TRUE FULLSCREEN VIEW   -->
+    <!-- ========================================== -->
+    <div x-show="isLandscapeFullscreen" 
+         x-transition:enter="transition ease-out duration-200"
+         x-transition:enter-start="opacity-0 scale-95"
+         x-transition:enter-end="opacity-100 scale-100"
+         x-transition:leave="transition ease-in duration-150"
+         x-transition:leave-start="opacity-100 scale-100"
+         x-transition:leave-end="opacity-0 scale-95"
+         class="fixed inset-0 z-50 bg-black flex flex-col justify-between" style="display: none;">
+        
+        <!-- Top Translucent Overlay in Landscape -->
+        <div class="p-3 bg-gradient-to-b from-black/85 via-black/40 to-transparent flex items-center justify-between text-white z-20">
+            <div class="flex items-center gap-3">
+                <button @click="toggleLandscapeFullscreen()" class="w-9 h-9 rounded-full bg-black/60 border border-white/20 flex items-center justify-center hover:bg-white/20 active:scale-95 transition">
+                    <i data-lucide="chevron-left" class="w-6 h-6"></i>
+                </button>
+                <div>
+                    <h3 class="text-sm font-bold tracking-tight" x-text="activeCamera ? activeCamera.name : 'BanggaXVR Live'"></h3>
+                    <div class="flex items-center gap-1.5 text-[10px] text-emerald-400 font-mono">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                        <span>LIVE 1080P &bull; SUB-STREAM</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Landscape Top Actions -->
+            <div class="flex items-center gap-2">
+                <button @click="toggleQuality()" class="px-2.5 py-1 rounded-lg bg-black/60 border border-white/20 text-xs font-bold font-mono">
+                    <span x-text="quality"></span>
+                </button>
+                <button @click="isMuted = !isMuted" class="w-8 h-8 rounded-lg bg-black/60 border border-white/20 flex items-center justify-center">
+                    <i :data-lucide="isMuted ? 'volume-x' : 'volume-2'" class="w-4 h-4"></i>
+                </button>
+                <button @click="toggleLandscapeFullscreen()" title="Tutup Fullscreen" class="w-8 h-8 rounded-lg bg-black/60 border border-white/20 flex items-center justify-center text-white hover:bg-rose-600 transition">
+                    <i data-lucide="minimize" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Video Stream Area (Full Width & Height) -->
+        <div class="flex-1 w-full h-full relative flex items-center justify-center overflow-hidden">
+            <template x-if="activeCamera">
+                <img :src="'/video_feed/' + activeCamera.id" 
+                     class="w-full h-full object-contain pointer-events-none" 
+                     :alt="activeCamera.name">
+            </template>
+            <template x-if="!activeCamera">
+                <div class="flex flex-col items-center justify-center opacity-30">
+                    <i data-lucide="shield" class="w-16 h-16 text-white mb-2"></i>
+                    <span class="text-white font-black text-2xl tracking-widest font-mono">BANGGAXVR</span>
+                </div>
+            </template>
+
+            <!-- Watermark OSD Bottom Right -->
+            <div class="absolute bottom-4 right-5 text-white/40 text-xs font-mono font-bold pointer-events-none">
+                BanggaXVR &bull; <span x-text="currentTimestamp"></span>
+            </div>
+
+            <!-- Floating Mini PTZ Overlay in Landscape (if opened) -->
+            <div x-show="showLandscapePtz" 
+                 x-transition
+                 class="absolute left-6 bottom-14 w-36 h-36 rounded-full bg-black/75 backdrop-blur-md border border-white/20 p-2 flex items-center justify-center z-30 select-none shadow-2xl">
+                <button @click="sendPtz('up')" class="absolute top-1 w-10 h-8 bg-white/10 active:bg-orange-500 rounded-t-xl flex items-center justify-center text-white"><i data-lucide="chevron-up" class="w-5 h-5"></i></button>
+                <button @click="sendPtz('down')" class="absolute bottom-1 w-10 h-8 bg-white/10 active:bg-orange-500 rounded-b-xl flex items-center justify-center text-white"><i data-lucide="chevron-down" class="w-5 h-5"></i></button>
+                <button @click="sendPtz('left')" class="absolute left-1 w-8 h-10 bg-white/10 active:bg-orange-500 rounded-l-xl flex items-center justify-center text-white"><i data-lucide="chevron-left" class="w-5 h-5"></i></button>
+                <button @click="sendPtz('right')" class="absolute right-1 w-8 h-10 bg-white/10 active:bg-orange-500 rounded-r-xl flex items-center justify-center text-white"><i data-lucide="chevron-right" class="w-5 h-5"></i></button>
+                <button @click="sendPtz('home')" class="w-10 h-10 rounded-full bg-orange-500 text-white text-[9px] font-bold uppercase flex items-center justify-center shadow-lg">Reset</button>
+            </div>
+        </div>
+
+        <!-- Bottom Translucent Controls in Landscape -->
+        <div class="p-3 bg-gradient-to-t from-black/85 via-black/40 to-transparent flex items-center justify-around z-20">
+            <!-- Toggle PTZ -->
+            <button @click="showLandscapePtz = !showLandscapePtz" class="flex flex-col items-center gap-1 text-white hover:text-orange-400 transition" :class="showLandscapePtz ? 'text-orange-400' : ''">
+                <div class="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center"><i data-lucide="move" class="w-5 h-5"></i></div>
+                <span class="text-[9px] font-bold">PTZ</span>
+            </button>
+            <!-- Mic / Talk -->
+            <button @click="simulateTalk()" class="flex flex-col items-center gap-1 text-white hover:text-orange-400 transition">
+                <div class="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center"><i data-lucide="mic" class="w-5 h-5"></i></div>
+                <span class="text-[9px] font-bold">Bicara</span>
+            </button>
+            <!-- Record -->
+            <button @click="simulateRecord()" class="flex flex-col items-center gap-1 text-white hover:text-rose-400 transition" :class="isRecordingClip ? 'text-rose-400 animate-pulse' : ''">
+                <div class="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center"><i data-lucide="video" class="w-5 h-5"></i></div>
+                <span class="text-[9px] font-bold">Rekam</span>
+            </button>
+            <!-- Snapshot -->
+            <button @click="takeMobileSnapshot()" class="flex flex-col items-center gap-1 text-white hover:text-emerald-400 transition">
+                <div class="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center"><i data-lucide="camera" class="w-5 h-5"></i></div>
+                <span class="text-[9px] font-bold">Foto</span>
+            </button>
+        </div>
+    </div>
+
+
+    <!-- ========================================== -->
+    <!-- SCREEN 2: SINGLE CAMERA LIVE STREAM VIEW   -->
+    <!-- (Exact layout matching Image 4)            -->
+    <!-- ========================================== -->
+    <div x-show="viewMode === 'single_player'" 
+         x-transition:enter="transition ease-out duration-200"
+         x-transition:enter-start="translate-x-full"
+         x-transition:enter-end="translate-x-0"
+         x-transition:leave="transition ease-in duration-150"
+         x-transition:leave-start="translate-x-0"
+         x-transition:leave-end="translate-x-full"
+         class="fixed inset-0 z-40 bg-[#F2F5FA] flex flex-col justify-between" style="display: none;">
+        
+        <!-- Header (Back, Title, Share, Settings) -->
+        <div class="pt-safe px-4 pb-2.5 bg-white border-b border-slate-200/80 flex items-center justify-between shrink-0 shadow-xs">
+            <button @click="closeSinglePlayer()" class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 active:scale-95 transition">
+                <i data-lucide="chevron-left" class="w-6 h-6"></i>
+            </button>
+            <h2 class="text-sm font-bold text-slate-800 truncate max-w-[200px]" x-text="activeCamera ? activeCamera.name : 'Live Stream'"></h2>
+            <div class="flex items-center gap-2">
+                <button title="Bagikan" class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100">
+                    <i data-lucide="share-2" class="w-4 h-4"></i>
+                </button>
+                <button title="Pengaturan Kamera" class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100">
+                    <i data-lucide="settings" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Scrollable Player Content Area -->
+        <div class="flex-1 overflow-y-auto">
+            <!-- 16:9 Video Player Viewport -->
+            <div class="w-full bg-black aspect-video relative flex items-center justify-center shadow-md">
+                <template x-if="activeCamera">
+                    <img :src="'/video_feed/' + activeCamera.id" 
+                         class="w-full h-full object-contain pointer-events-none" 
+                         :alt="activeCamera.name">
+                </template>
+                <template x-if="!activeCamera">
+                    <div class="flex flex-col items-center justify-center opacity-30 text-white">
+                        <i data-lucide="shield" class="w-12 h-12 mb-1"></i>
+                        <span class="font-bold text-sm tracking-wider font-mono">BanggaXVR</span>
+                    </div>
+                </template>
+
+                <!-- Live Timestamp OSD -->
+                <div class="absolute top-2.5 right-3 text-white/70 text-[10px] font-mono drop-shadow pointer-events-none" x-text="currentTimestamp"></div>
+
+                <!-- Watermark OSD Bottom Right -->
+                <div class="absolute bottom-2 right-3 text-white/50 text-[11px] font-mono font-bold drop-shadow pointer-events-none">
+                    BanggaXVR
+                </div>
+            </div>
+
+            <!-- Stream Action Bar (Directly beneath video) -->
+            <div class="bg-white py-3 px-6 flex items-center justify-between border-b border-slate-200 shadow-xs">
+                <!-- PTZ Directional Button -->
+                <button @click="showSinglePtz = !showSinglePtz" title="Kontrol PTZ" class="w-10 h-10 rounded-full flex items-center justify-center text-slate-700 hover:bg-slate-100 active:scale-95 transition" :class="showSinglePtz ? 'bg-orange-50 text-orange-600' : ''">
+                    <i data-lucide="move" class="w-5 h-5"></i>
+                </button>
+
+                <!-- Mic Talk Button -->
+                <button @click="simulateTalk()" title="Dua Arah Bicara" class="w-10 h-10 rounded-full flex items-center justify-center text-slate-700 hover:bg-slate-100 active:scale-95 transition">
+                    <i data-lucide="mic" class="w-5 h-5"></i>
+                </button>
+
+                <!-- Record Clip Button -->
+                <button @click="simulateRecord()" title="Rekam Video" class="w-10 h-10 rounded-full flex items-center justify-center text-slate-700 hover:bg-slate-100 active:scale-95 transition" :class="isRecordingClip ? 'bg-rose-50 text-rose-600 animate-pulse' : ''">
+                    <i data-lucide="video" class="w-5 h-5"></i>
+                </button>
+
+                <!-- Camera Snapshot Button -->
+                <button @click="takeMobileSnapshot()" title="Ambil Foto Snapshot" class="w-10 h-10 rounded-full flex items-center justify-center text-slate-700 hover:bg-slate-100 active:scale-95 transition">
+                    <i data-lucide="camera" class="w-5 h-5"></i>
+                </button>
+
+                <!-- FULLSCREEN LANDSCAPE MODE BUTTON -->
+                <button @click="toggleLandscapeFullscreen()" title="Layar Penuh Landscape" class="w-10 h-10 rounded-full flex items-center justify-center text-slate-700 hover:bg-slate-100 active:scale-95 transition">
+                    <i data-lucide="maximize" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- On-Screen PTZ Virtual D-Pad (collapsible) -->
+            <div x-show="showSinglePtz" x-transition class="p-4 bg-slate-900 border-b border-slate-800 text-white flex flex-col items-center">
+                <div class="relative w-44 h-44 rounded-full bg-slate-800 border-2 border-slate-700 flex items-center justify-center shadow-xl select-none">
+                    <button @click="sendPtz('up')" class="absolute top-1 w-12 h-10 bg-slate-700 active:bg-orange-500 rounded-t-xl flex items-center justify-center"><i data-lucide="chevron-up" class="w-5 h-5"></i></button>
+                    <button @click="sendPtz('down')" class="absolute bottom-1 w-12 h-10 bg-slate-700 active:bg-orange-500 rounded-b-xl flex items-center justify-center"><i data-lucide="chevron-down" class="w-5 h-5"></i></button>
+                    <button @click="sendPtz('left')" class="absolute left-1 w-10 h-12 bg-slate-700 active:bg-orange-500 rounded-l-xl flex items-center justify-center"><i data-lucide="chevron-left" class="w-5 h-5"></i></button>
+                    <button @click="sendPtz('right')" class="absolute right-1 w-10 h-12 bg-slate-700 active:bg-orange-500 rounded-r-xl flex items-center justify-center"><i data-lucide="chevron-right" class="w-5 h-5"></i></button>
+                    <button @click="sendPtz('home')" class="w-12 h-12 rounded-full bg-orange-500 text-[10px] font-bold uppercase flex items-center justify-center shadow-lg">Reset</button>
+                </div>
+                <div class="flex items-center gap-3 mt-3">
+                    <button @click="sendPtz('zoomin')" class="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold">+ Zoom In</button>
+                    <button @click="sendPtz('zoomout')" class="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold">- Zoom Out</button>
+                </div>
+            </div>
+
+            <div class="p-3 space-y-3">
+                <!-- AI Feature Upgrade Banner -->
+                <div class="bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-purple-500/10 border border-blue-400/20 rounded-2xl p-3 flex items-center justify-between text-blue-700">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="sparkles" class="w-4 h-4 text-blue-600"></i>
+                        <span class="text-xs font-bold">Deteksi AI Aktif: Siaga Kendaraan & Manusia</span>
+                    </div>
+                    <i data-lucide="chevron-right" class="w-4 h-4 text-blue-500"></i>
+                </div>
+
+                <!-- Events Section (Image 4 format) -->
+                <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-sm font-extrabold text-slate-800">Events</h3>
+                        <a href="/playback" class="text-xs font-bold text-slate-500 hover:text-orange-600 flex items-center gap-0.5">
+                            Lebih banyak <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                        </a>
+                    </div>
+
+                    <!-- Events List -->
+                    <div class="space-y-2.5">
+                        {% if recent_logs %}
+                            {% for log in recent_logs[:3] %}
+                            <div class="flex items-center justify-between p-2 rounded-2xl hover:bg-slate-50 border border-slate-100">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                                        <i data-lucide="car" class="w-4 h-4"></i>
+                                    </div>
+                                    <div>
+                                        <h4 class="text-xs font-bold text-slate-800">{{ log.event_type or 'Kendaraan Terdeteksi' }}</h4>
+                                        <p class="text-[10px] text-slate-400 font-mono">{{ log.created_at.strftime('%d %b %H:%M') if log.created_at else 'Baru saja' }}</p>
+                                    </div>
+                                </div>
+                                <div class="w-16 h-10 rounded-xl bg-slate-900 overflow-hidden shrink-0">
+                                    <img src="{{ log.snapshot_path or '/api/camera_snapshot/' + active_cam_id|string if active_cam_id else '' }}" class="w-full h-full object-cover">
+                                </div>
+                            </div>
+                            {% endfor %}
+                        {% else %}
+                            <div class="flex items-center justify-between p-2 rounded-2xl bg-slate-50/70 border border-slate-100">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                                        <i data-lucide="car" class="w-4 h-4"></i>
+                                    </div>
+                                    <div>
+                                        <h4 class="text-xs font-bold text-slate-800">Kendaraan Terdeteksi</h4>
+                                        <p class="text-[10px] text-slate-400 font-mono">Hari ini, 08:20</p>
+                                    </div>
+                                </div>
+                                <span class="text-[10px] text-emerald-600 font-bold px-2 py-0.5 rounded-full bg-emerald-50">Terekam</span>
+                            </div>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- Two Bottom Cards: Playback & Protect -->
+                <div class="grid grid-cols-2 gap-3">
+                    <a href="/playback" class="p-3.5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-2.5 hover:border-orange-400 transition">
+                        <div class="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center">
+                            <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <h4 class="text-xs font-bold text-slate-800 truncate">Playback</h4>
+                            <p class="text-[10px] text-slate-400">Putar Video</p>
+                        </div>
+                    </a>
+
+                    <div class="p-3.5 bg-gradient-to-br from-blue-500/10 to-indigo-500/15 rounded-2xl border border-blue-400/20 shadow-xs flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-md">
+                            <i data-lucide="shield-check" class="w-4 h-4"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <h4 class="text-xs font-bold text-slate-800 truncate">XVR Protect</h4>
+                            <p class="text-[10px] text-slate-500">24/7 Siaga</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- ========================================== -->
+    <!-- SCREEN 3: MAIN DOCK VIEW (Beranda, etc.)   -->
+    <!-- ========================================== -->
+
+    <!-- TAB 1: BERANDA (Exact layout matching Image 3) -->
+    <div x-show="activeTab === 'beranda' && viewMode !== 'single_player'" class="flex-1 flex flex-col min-h-0 overflow-hidden">
+        
+        <!-- Header Bar: Search, Home dropdown, Bell, Add -->
+        <div class="pt-safe px-4 pb-2 bg-white border-b border-slate-200/80 shrink-0 shadow-xs">
+            <!-- Search bar -->
+            <div class="relative w-full mb-2.5">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5 pointer-events-none"></i>
+                <input type="text" x-model="searchQuery" @input="filterCameras()" 
+                       placeholder="Perangkat Pencarian (Nama/Nomor Seri)" 
+                       class="w-full py-2 pl-9 pr-3 bg-slate-100 text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-orange-500 text-slate-800 placeholder-slate-400">
+            </div>
+
+            <!-- Home selector, Bell, Add -->
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2 cursor-pointer">
+                    <div class="w-6 h-6 rounded-lg bg-emerald-500 text-white flex items-center justify-center text-xs shadow-xs">
+                        <i data-lucide="home" class="w-3.5 h-3.5"></i>
+                    </div>
+                    <span class="text-sm font-extrabold text-slate-800 flex items-center gap-1">
+                        Rumah BanggaXVR <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-500"></i>
+                    </span>
+                </div>
+
+                <div class="flex items-center gap-3">
+                    <button class="relative text-slate-700 hover:text-orange-500 transition">
+                        <i data-lucide="bell" class="w-5 h-5"></i>
+                        <span class="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-rose-500"></span>
+                    </button>
+                    <a href="/cameras" class="text-slate-700 hover:text-orange-500 transition">
+                        <i data-lucide="plus" class="w-5 h-5"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Group Filter Bar with Context Menu -->
+        <div class="bg-white px-4 py-2 flex items-center justify-between border-b border-slate-200/60 shrink-0 select-none">
+            <div class="flex items-center gap-3 overflow-x-auto">
+                <button @click="selectedGroup = 'all'; filterCameras()" 
+                        class="text-sm font-extrabold pb-1 transition border-b-2"
+                        :class="selectedGroup === 'all' ? 'text-slate-900 border-orange-500' : 'text-slate-400 border-transparent'">
+                    Semua
+                </button>
+                {% for group in groups %}
+                <button @click="selectedGroup = '{{ group.id }}'; filterCameras()" 
+                        class="text-sm font-extrabold pb-1 transition border-b-2 whitespace-nowrap"
+                        :class="selectedGroup == '{{ group.id }}' ? 'text-slate-900 border-orange-500' : 'text-slate-400 border-transparent'">
+                    {{ group.name }}
+                </button>
+                {% endfor %}
+            </div>
+
+            <!-- Context Menu Button (☰) -->
+            <div class="relative">
+                <button @click="showContextMenu = !showContextMenu" class="p-1 rounded-lg text-slate-600 hover:bg-slate-100">
+                    <i data-lucide="menu" class="w-4 h-4"></i>
+                </button>
+
+                <!-- Context Popup Menu (Matching Image 3) -->
+                <div x-show="showContextMenu" 
+                     @click.away="showContextMenu = false"
+                     x-transition
+                     class="absolute right-0 top-8 w-52 bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 text-slate-800 text-xs font-semibold divide-y divide-slate-100">
+                    <div class="py-1">
+                        <a href="/camera-groups" class="flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-50">
+                            <i data-lucide="nut" class="w-4 h-4 text-slate-500"></i> Kelola Grup
+                        </a>
+                        <button @click="showContextMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-50 text-left">
+                            <i data-lucide="arrow-left-right" class="w-4 h-4 text-slate-500"></i> Ubah Ukuran Kartu
+                        </button>
+                        <button @click="showContextMenu = false" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-50 text-left">
+                            <i data-lucide="layout" class="w-4 h-4 text-slate-500"></i> Sesuaikan Tampilan
+                        </button>
+                    </div>
+                    <div class="py-1">
+                        <a href="/cctv-viewer" class="flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-50">
+                            <i data-lucide="monitor" class="w-4 h-4 text-slate-500"></i> Tampilan Desktop
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Camera Cards List (Matching Image 3) -->
+        <div class="flex-1 overflow-y-auto p-4 space-y-4">
+            
+            <template x-for="camera in filteredCameras" :key="camera.id">
+                <div class="bg-white rounded-3xl overflow-hidden border border-slate-200/90 shadow-sm hover:shadow-md transition">
+                    
+                    <!-- Video Snapshot Feed Card -->
+                    <div class="relative w-full aspect-video bg-slate-950 flex items-center justify-center cursor-pointer group"
+                         @click="openSinglePlayer(camera)">
+                        
+                        <!-- Snapshot / Live Thumbnail Image -->
+                        <img :src="'/api/camera_snapshot/' + camera.id" 
+                             @error="$event.target.style.display='none'; $event.target.nextElementSibling.style.display='flex'"
+                             class="w-full h-full object-cover">
+                        <div class="hidden absolute inset-0 bg-slate-900 items-center justify-center text-slate-500">
+                            <i data-lucide="camera" class="w-8 h-8 opacity-40"></i>
+                        </div>
+
+                        <!-- Card Top Bar Overlay -->
+                        <div class="absolute top-0 left-0 right-0 p-3 bg-gradient-to-b from-black/80 via-black/30 to-transparent flex items-center justify-between text-white">
+                            <div class="flex items-center gap-2 min-w-0 pr-2">
+                                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+                                <h3 class="text-xs font-bold truncate drop-shadow" x-text="camera.name"></h3>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-black/50 text-white border border-white/20">HD</span>
+                                <i data-lucide="more-horizontal" class="w-4 h-4 text-white/80"></i>
+                            </div>
+                        </div>
+
+                        <!-- Center Play Button (Large circular play button) -->
+                        <div class="w-14 h-14 rounded-full bg-black/60 backdrop-blur-xs text-white border border-white/20 flex items-center justify-center group-hover:scale-110 active:scale-95 transition shadow-2xl">
+                            <i data-lucide="play" class="w-6 h-6 fill-current ml-1 text-white"></i>
+                        </div>
+
+                        <!-- Card Bottom OSD Info -->
+                        <div class="absolute bottom-2 left-3 right-3 flex items-center justify-between text-white text-[10px] font-mono drop-shadow">
+                            <span class="flex items-center gap-1.5">
+                                <i data-lucide="user" class="w-3.5 h-3.5 text-orange-400"></i>
+                                <span>Human detected &bull; Siaga</span>
+                            </span>
+                            <span class="font-bold text-white/70">BanggaXVR</span>
+                        </div>
+                    </div>
+
+                    <!-- Card Bottom Quick Bar -->
+                    <div class="px-4 py-2.5 flex items-center justify-between text-slate-500 bg-white">
+                        <button title="Mode Privasi" class="hover:text-slate-800 transition"><i data-lucide="eye-off" class="w-4 h-4"></i></button>
+                        <button title="Audio" class="hover:text-slate-800 transition"><i data-lucide="volume-2" class="w-4 h-4"></i></button>
+                        <button @click="openSinglePlayer(camera)" title="Snapshot" class="hover:text-slate-800 transition"><i data-lucide="camera" class="w-4 h-4"></i></button>
+                        <a :href="'/playback?cam_id=' + camera.id" title="Rekaman" class="hover:text-orange-500 transition"><i data-lucide="film" class="w-4 h-4"></i></a>
+                    </div>
+
+                </div>
+            </template>
+
+            <div x-show="filteredCameras.length === 0" class="p-12 text-center text-xs text-slate-400">
+                Belum ada kamera di grup ini.
+            </div>
+
+        </div>
+    </div>
+
+
+    <!-- TAB 2: BEBERAPA TAMPILAN (MULTI-GRID VIEW) -->
+    <div x-show="activeTab === 'multiview' && viewMode !== 'single_player'" class="flex-1 flex flex-col min-h-0 bg-black">
+        <!-- Top Toolbar -->
+        <div class="pt-safe px-4 pb-2 bg-[#080C14] border-b border-slate-800 flex items-center justify-between text-white shrink-0">
+            <h2 class="text-sm font-bold flex items-center gap-1.5">
+                <i data-lucide="grid" class="w-4 h-4 text-orange-500"></i> Multi-Grid View
+            </h2>
+            <div class="flex items-center gap-1">
+                <button @click="gridSize = 1" :class="gridSize === 1 ? 'bg-orange-500 text-white' : 'bg-slate-800 text-slate-300'" class="px-2 py-0.5 rounded-lg text-xs font-bold">1</button>
+                <button @click="gridSize = 4" :class="gridSize === 4 ? 'bg-orange-500 text-white' : 'bg-slate-800 text-slate-300'" class="px-2 py-0.5 rounded-lg text-xs font-bold">4</button>
+            </div>
+        </div>
+
+        <!-- Grid Container -->
+        <div class="flex-1 grid gap-1 bg-[#05070D] p-1 overflow-hidden" :class="gridSize === 4 ? 'grid-cols-2 grid-rows-2' : 'grid-cols-1 grid-rows-1'">
+            <template x-for="(cam, idx) in allCameras.slice(0, gridSize)" :key="cam.id">
+                <div class="relative bg-slate-900 flex items-center justify-center overflow-hidden border border-slate-800" @click="openSinglePlayer(cam)">
+                    <img :src="'/video_feed/' + cam.id" class="w-full h-full object-contain pointer-events-none">
+                    <div class="absolute top-1 left-2 text-[10px] text-white font-bold drop-shadow truncate" x-text="cam.name"></div>
+                </div>
+            </template>
+        </div>
+    </div>
+
+
+    <!-- TAB 3: MASCOT AI CENTER (Tengah) -->
+    <div x-show="activeTab === 'ai' && viewMode !== 'single_player'" class="flex-1 overflow-y-auto p-4 flex flex-col items-center justify-center text-center">
+        <div class="w-24 h-24 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center shadow-2xl mb-4 border-4 border-white">
+            <i data-lucide="bot" class="w-12 h-12"></i>
+        </div>
+        <h3 class="text-lg font-black text-slate-800">BanggaXVR AI Guard</h3>
+        <p class="text-xs text-slate-500 mt-1 max-w-xs">
+            Sistem pengawasan pintar 24/7 dengan deteksi manusia dan kendaraan otomatis.
+        </p>
+        <div class="mt-6 w-full max-w-xs space-y-2.5">
+            <div class="p-3 bg-white rounded-2xl border border-slate-200 flex items-center justify-between text-xs font-bold text-slate-700">
+                <span class="flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4 text-emerald-500"></i> Mode Siaga AI</span>
+                <span class="text-emerald-600 font-mono">AKTIF</span>
+            </div>
+            <div class="p-3 bg-white rounded-2xl border border-slate-200 flex items-center justify-between text-xs font-bold text-slate-700">
+                <span class="flex items-center gap-2"><i data-lucide="eye" class="w-4 h-4 text-blue-500"></i> Deteksi Manusia</span>
+                <span class="text-blue-600 font-mono">ON</span>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- TAB 4: PESAN & NOTIFIKASI -->
+    <div x-show="activeTab === 'pesan' && viewMode !== 'single_player'" class="flex-1 flex flex-col min-h-0 overflow-hidden bg-white">
+        <div class="pt-safe px-4 pb-3 border-b border-slate-200 shrink-0">
+            <h2 class="text-base font-extrabold text-slate-800">Pesan & Notifikasi</h2>
+        </div>
+        <div class="flex-1 overflow-y-auto p-4 divide-y divide-slate-100">
+            {% if recent_logs %}
+                {% for log in recent_logs %}
+                <div class="py-3 flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center">
+                            <i data-lucide="bell" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <h4 class="text-xs font-bold text-slate-800">{{ log.event_type or 'Deteksi Gerakan' }}</h4>
+                            <p class="text-[10px] text-slate-400 font-mono">{{ log.created_at.strftime('%d %b %Y %H:%M') if log.created_at else '' }}</p>
+                        </div>
+                    </div>
+                    <span class="text-[9px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold">Log</span>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div class="py-12 text-center text-xs text-slate-400">
+                    Tidak ada notifikasi insiden terbaru.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+
+    <!-- TAB 5: SAYA (PROFIL & PENGATURAN) -->
+    <!-- (Exact layout matching Image 1 & 2) -->
+    <div x-show="activeTab === 'saya' && viewMode !== 'single_player'" class="flex-1 overflow-y-auto p-4 space-y-4">
+        
+        <!-- Profile Header (Top) -->
+        <div class="pt-safe flex items-center justify-between">
+            <div class="flex items-center gap-3.5">
+                <div class="w-16 h-16 rounded-full bg-gradient-to-br from-slate-200 to-slate-300 text-slate-600 flex items-center justify-center shadow-sm border-2 border-white">
+                    <i data-lucide="user" class="w-8 h-8"></i>
+                </div>
+                <div>
+                    <h2 class="text-xl font-black text-slate-800 font-mono">{{ current_user.username }}</h2>
+                    <p class="text-xs text-slate-400">{{ current_user.email or current_user.username + '@gmail.com' }}</p>
+                </div>
+            </div>
+
+            <!-- QR / Scanner Icon -->
+            <button class="w-10 h-10 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-slate-600 shadow-xs">
+                <i data-lucide="scan" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <!-- Banner Card: BanggaXVR Protect (Matching Image 1) -->
+        <div class="bg-gradient-to-r from-blue-100 via-sky-100 to-blue-200/80 rounded-3xl p-5 border border-blue-200/60 shadow-sm relative overflow-hidden">
+            <div class="max-w-[220px]">
+                <h3 class="text-lg font-black text-blue-900 tracking-tight">BanggaXVR Protect</h3>
+                <p class="text-xs text-blue-800/80 mt-1 leading-snug">
+                    Sistem proteksi aktif waktu penuh. Dapatkan penjaga AI 24/7!
+                </p>
+            </div>
+            <!-- Medal / Shield Badge -->
+            <div class="absolute right-4 top-1/2 -translate-y-1/2 w-14 h-14 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-lg border-2 border-white">
+                <i data-lucide="shield" class="w-7 h-7"></i>
+            </div>
+        </div>
+
+        <!-- Location Section (Matching Image 1) -->
+        <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs flex items-center justify-between">
+            <div>
+                <h4 class="text-sm font-extrabold text-slate-800">Rumah BanggaXVR</h4>
+                <p class="text-xs text-slate-400 mt-0.5">Role: View Only Mobile</p>
+            </div>
+            <div class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-xs font-bold">
+                <i data-lucide="user-plus" class="w-4 h-4"></i>
+            </div>
+        </div>
+
+        <!-- Menu List (Matching Image 1) -->
+        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs divide-y divide-slate-100 overflow-hidden">
+            <div class="p-4 flex items-center justify-between hover:bg-slate-50 transition cursor-pointer">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="sparkles" class="w-5 h-5 text-sky-500"></i>
+                    <span class="text-sm font-bold text-slate-800">Model AI</span>
+                </div>
+                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+            </div>
+
+            <div class="p-4 flex items-center justify-between hover:bg-slate-50 transition cursor-pointer">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="cpu" class="w-5 h-5 text-indigo-500"></i>
+                    <span class="text-sm font-bold text-slate-800">Mainkan AI</span>
+                </div>
+                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+            </div>
+
+            <div class="p-4 flex items-center justify-between hover:bg-slate-50 transition cursor-pointer">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="link-2" class="w-5 h-5 text-orange-500"></i>
+                    <span class="text-sm font-bold text-slate-800">Bekerja dengan</span>
+                </div>
+                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+            </div>
+
+            <a href="/playback" class="p-4 flex items-center justify-between hover:bg-slate-50 transition cursor-pointer">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="film" class="w-5 h-5 text-purple-500"></i>
+                    <span class="text-sm font-bold text-slate-800">Rekaman Video</span>
+                </div>
+                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+            </a>
+
+            <div class="p-4 flex items-center justify-between hover:bg-slate-50 transition cursor-pointer">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="settings" class="w-5 h-5 text-amber-500"></i>
+                    <span class="text-sm font-bold text-slate-800">Pengaturan</span>
+                </div>
+                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+            </div>
+        </div>
+
+        <!-- Logout Button -->
+        <a href="/logout" class="block w-full py-3.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-3xl text-center text-xs font-bold transition">
+            Keluar dari Akun (Logout)
+        </a>
+    </div>
+
+
+    <!-- ========================================== -->
+    <!-- SCREEN 4: NATIVE DOCK NAVIGATION BAR       -->
+    <!-- (Exact layout matching Image 1, 2 & 3)     -->
+    <!-- ========================================== -->
+    <nav x-show="viewMode !== 'single_player' && !isLandscapeFullscreen" 
+         class="pb-safe pt-2 px-3 bg-white/95 backdrop-blur-xl border-t border-slate-200 flex items-center justify-around shrink-0 z-30 select-none shadow-lg">
+        
+        <!-- Tab 1: Beranda (Home) -->
+        <button @click="activeTab = 'beranda'" class="flex flex-col items-center gap-1 transition" :class="activeTab === 'beranda' ? 'text-orange-500 font-bold' : 'text-slate-400 hover:text-slate-600'">
+            <i data-lucide="home" class="w-5 h-5"></i>
+            <span class="text-[10px]">Beranda</span>
+        </button>
+
+        <!-- Tab 2: Multi-Grid (Beberapa Tampilan) -->
+        <button @click="activeTab = 'multiview'" class="flex flex-col items-center gap-1 transition" :class="activeTab === 'multiview' ? 'text-orange-500 font-bold' : 'text-slate-400 hover:text-slate-600'">
+            <i data-lucide="layout-grid" class="w-5 h-5"></i>
+            <span class="text-[10px]">Tampilan</span>
+        </button>
+
+        <!-- Tab 3: Centered Mascot Button (Robot Pill) -->
+        <button @click="activeTab = 'ai'" class="relative -top-2 flex flex-col items-center transition group active:scale-95">
+            <div class="w-12 h-10 rounded-2xl bg-gradient-to-r from-sky-400 to-blue-600 text-white flex items-center justify-center shadow-lg shadow-blue-500/30 border-2 border-white">
+                <i data-lucide="bot" class="w-6 h-6"></i>
+            </div>
+        </button>
+
+        <!-- Tab 4: Pesan / Notifikasi -->
+        <button @click="activeTab = 'pesan'" class="flex flex-col items-center gap-1 transition" :class="activeTab === 'pesan' ? 'text-orange-500 font-bold' : 'text-slate-400 hover:text-slate-600'">
+            <i data-lucide="message-square" class="w-5 h-5"></i>
+            <span class="text-[10px]">Pesan</span>
+        </button>
+
+        <!-- Tab 5: Saya (Profil) -->
+        <button @click="activeTab = 'saya'" class="flex flex-col items-center gap-1 transition" :class="activeTab === 'saya' ? 'text-orange-500 font-bold' : 'text-slate-400 hover:text-slate-600'">
+            <i data-lucide="user" class="w-5 h-5"></i>
+            <span class="text-[10px]">Saya</span>
+        </button>
+    </nav>
+
+
+    <!-- Alpine.js Mobile Engine -->
+    <script>
+    document.addEventListener('alpine:init', () => {
+        Alpine.data('imouMobileApp', () => ({
+            activeTab: 'beranda',
+            viewMode: 'dock', // 'dock' or 'single_player'
+            selectedGroup: 'all',
+            searchQuery: '',
+            showContextMenu: false,
+            showSinglePtz: false,
+            showLandscapePtz: false,
+            isLandscapeFullscreen: false,
+            isRecordingClip: false,
+            isMuted: true,
+            quality: 'HD',
+            gridSize: 1,
+            currentTimestamp: '',
+            
+            allCameras: [
+                {% for camera in cameras %}
+                { id: {{ camera.id }}, name: '{{ camera.name|replace("'", "\\'") }}', groupId: '{{ camera.group_id or "all" }}' },
+                {% endfor %}
+            ],
+            filteredCameras: [],
+            activeCamera: null,
+
+            init() {
+                this.filterCameras();
+                if (this.allCameras.length > 0) {
+                    this.activeCamera = this.allCameras[0];
+                }
+                this.updateTime();
+                setInterval(() => this.updateTime(), 1000);
+                this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+            },
+
+            updateTime() {
+                const now = new Date();
+                const pad = (n) => String(n).padStart(2, '0');
+                this.currentTimestamp = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+            },
+
+            filterCameras() {
+                let list = this.allCameras;
+                if (this.selectedGroup !== 'all') {
+                    list = list.filter(c => c.groupId == this.selectedGroup);
+                }
+                if (this.searchQuery.trim() !== '') {
+                    const q = this.searchQuery.toLowerCase();
+                    list = list.filter(c => c.name.toLowerCase().includes(q));
+                }
+                this.filteredCameras = list;
+                this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+            },
+
+            openSinglePlayer(cam) {
+                this.activeCamera = cam;
+                this.viewMode = 'single_player';
+                this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+            },
+
+            closeSinglePlayer() {
+                this.viewMode = 'dock';
+                this.showSinglePtz = false;
+                this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+            },
+
+            toggleLandscapeFullscreen() {
+                this.isLandscapeFullscreen = !this.isLandscapeFullscreen;
+                if (this.isLandscapeFullscreen) {
+                    if (document.documentElement.requestFullscreen) {
+                        document.documentElement.requestFullscreen().catch(() => {});
+                    }
+                    if (screen.orientation && screen.orientation.lock) {
+                        screen.orientation.lock('landscape').catch(() => {});
+                    }
+                } else {
+                    if (document.exitFullscreen && document.fullscreenElement) {
+                        document.exitFullscreen().catch(() => {});
+                    }
+                    if (screen.orientation && screen.orientation.unlock) {
+                        screen.orientation.unlock();
+                    }
+                }
+                this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+            },
+
+            toggleQuality() {
+                this.quality = this.quality === 'HD' ? 'SD' : 'HD';
+            },
+
+            takeMobileSnapshot() {
+                if (!this.activeCamera) return;
+                const link = document.createElement('a');
+                link.href = '/api/camera_snapshot/' + this.activeCamera.id + '?t=' + Date.now();
+                link.download = 'BanggaXVR_' + this.activeCamera.name.replace(/[^a-zA-Z0-9]/g, '_') + '_' + Date.now() + '.jpg';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            },
+
+            simulateTalk() {
+                alert('Mikrofon aktif: Anda dapat berbicara langsung melalui speaker kamera.');
+            },
+
+            simulateRecord() {
+                this.isRecordingClip = !this.isRecordingClip;
+                if (this.isRecordingClip) {
+                    alert('Merekam klip video lokal...');
+                } else {
+                    alert('Klip video tersimpan ke galeri ponsel.');
+                }
+            },
+
+            async sendPtz(action) {
+                if (!this.activeCamera) return;
+                try {
+                    await fetch('/control_ptz', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        body: new URLSearchParams({ camera_id: this.activeCamera.id, action: action })
+                    });
+                } catch (e) {}
+            }
+        }));
+    });
+    </script>
+</body>
+</html>

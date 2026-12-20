@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+*.log
+*.db
+*.sql
+*.mp4
+*.webm
+*.exe
+/bin/
+/temp/
+/storage/
+/static/uploads/
+/static/icons/test.txt
+# Local one-off migrations, patches, diagnostics and launchers
+/*.py
+!/app.py
+!/models.py
+/*.bat

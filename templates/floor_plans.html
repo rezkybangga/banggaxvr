@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% block header %}Floor Plans (E-Map){% endblock %}
+{% block content %}
+<div x-data="floorPlanManager()" class="flex flex-col md:flex-row gap-6 h-[calc(100vh-8rem)]">
+
+    <!-- Sidebar: Plans & Unassigned Cameras -->
+    <div class="w-full md:w-80 flex flex-col gap-4">
+        <!-- Add New Plan -->
+        <button @click="showUploadModal = true" class="w-full bg-gradient-to-r from-[var(--accent)] to-blue-600 text-white p-4 rounded-2xl font-bold shadow-lg hover:shadow-xl transition flex items-center justify-center gap-2">
+            <i class="fas fa-map-marked-alt"></i> Upload New Map
+        </button>
+
+        <!-- Plans List -->
+        <div class="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl p-4 shadow-sm flex-1 overflow-y-auto">
+            <h3 class="font-bold text-sm tracking-wide uppercase mb-3 text-[var(--text-muted)]"><i class="fas fa-building mr-2"></i> Locations</h3>
+            <div class="space-y-2">
+                {% for plan in plans %}
+                <div @click="selectPlan({{ plan.id }}, '{{ plan.image_path|replace("\\", "/") }}')" 
+                     class="p-3 rounded-xl cursor-pointer border transition-all flex justify-between items-center group"
+                     :class="activePlan === {{ plan.id }} ? 'bg-[var(--accent)]/10 border-[var(--accent)] text-[var(--accent)]' : 'border-[var(--border)] hover:bg-[var(--accent)]/5'">
+                    <span class="font-bold text-sm truncate">{{ plan.name }}</span>
+                    <form action="/api/floor-plan/{{ plan.id }}/delete" method="POST" onsubmit="return confirm('Delete this map?');">
+                        <button type="submit" class="text-red-500 opacity-0 group-hover:opacity-100 p-1 hover:bg-red-500/20 rounded"><i class="fas fa-trash text-xs"></i></button>
+                    </form>
+                </div>
+                {% else %}
+                <p class="text-sm text-[var(--text-muted)] text-center py-4 border border-dashed rounded-xl">No floor plans uploaded.</p>
+                {% endfor %}
+            </div>
+
+            <!-- Unassigned Cameras -->
+            <div x-show="activePlan !== null" class="mt-6 border-t border-[var(--border)] pt-4">
+                <h3 class="font-bold text-sm tracking-wide uppercase mb-3 text-[var(--text-muted)]"><i class="fas fa-video mr-2"></i> Unassigned Cameras</h3>
+                <p class="text-xs text-[var(--text-muted)] mb-3 italic">Click a camera, then click on the map to place it.</p>
+                <div class="space-y-2">
+                    <template x-for="cam in unassignedCameras" :key="cam.id">
+                        <div @click="selectedCameraToPlace = cam.id" 
+                             class="p-2 rounded-lg cursor-pointer border flex items-center gap-2 transition-all"
+                             :class="selectedCameraToPlace === cam.id ? 'bg-yellow-500/20 border-yellow-500 text-yellow-600' : 'border-[var(--border)] hover:border-gray-400'">
+                            <i class="fas fa-camera"></i>
+                            <span class="text-sm font-semibold truncate" x-text="cam.name"></span>
+                        </div>
+                    </template>
+                    <div x-show="unassignedCameras.length === 0" class="text-xs text-center text-green-500 py-2 bg-green-500/10 rounded-lg">All cameras placed!</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Map Area -->
+    <div class="flex-1 bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl shadow-sm relative overflow-hidden flex items-center justify-center bg-gray-900">
+        
+        <!-- Empty State -->
+        <div x-show="!activePlan" class="text-center text-gray-500">
+            <i class="fas fa-map text-6xl mb-4 opacity-30"></i>
+            <h2 class="text-xl font-bold text-gray-400">No Map Selected</h2>
+            <p class="text-sm mt-2">Select a location from the left or upload a new floor plan.</p>
+        </div>
+
+        <!-- The Map Image Container -->
+        <div x-show="activePlan" class="relative max-w-full max-h-full" id="map-container" @click="placeCamera(\)">
+            <img :src="activeImagePath ? '/' + activeImagePath : ''" class="max-w-full max-h-full object-contain pointer-events-none shadow-2xl" id="map-image">
+            
+            <!-- Placed Cameras -->
+            <template x-for="cam in placedCameras" :key="cam.id">
+                <div class="absolute w-8 h-8 -ml-4 -mt-4 bg-blue-600 text-white rounded-full flex items-center justify-center cursor-pointer shadow-lg hover:scale-125 transition-transform group z-10"
+                     :style="left: \%; top: \%;"
+                     @click.stop="openPreview(cam)">
+                    <i class="fas fa-video text-xs"></i>
+                    <!-- Tooltip -->
+                    <div class="absolute bottom-full mb-2 bg-black/80 text-white text-xs px-2 py-1 rounded whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none" x-text="cam.name"></div>
+                </div>
+            </template>
+        </div>
+
+        <!-- Live Preview Modal -->
+        <div x-show="previewCam !== null" class="absolute bottom-6 right-6 w-80 bg-black rounded-xl border border-[var(--border)] shadow-2xl overflow-hidden z-50">
+            <div class="p-2 bg-gray-900 flex justify-between items-center border-b border-gray-800">
+                <span class="text-white text-sm font-bold truncate flex items-center gap-2"><i class="fas fa-circle text-red-500 text-[10px] animate-pulse"></i> <span x-text="previewCam?.name"></span></span>
+                <div class="flex gap-2">
+                    <button @click="removeCameraFromMap(previewCam.id)" class="text-xs text-red-400 hover:text-red-500 bg-red-400/10 px-2 py-1 rounded">Unpin</button>
+                    <button @click="previewCam = null" class="text-gray-400 hover:text-white"><i class="fas fa-times"></i></button>
+                </div>
+            </div>
+            <div class="aspect-video bg-black relative">
+                <img :src="previewCam ? '/video_feed/' + previewCam.id : ''" class="w-full h-full object-contain">
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Upload Modal -->
+    <div x-show="showUploadModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center" style="display: none;">
+        <div @click.away="showUploadModal = false" class="bg-[var(--bg-surface)] w-full max-w-md p-6 rounded-2xl shadow-2xl border border-[var(--border)]">
+            <h3 class="text-xl font-bold mb-4">Upload Floor Plan</h3>
+            <form action="/floor-plans" method="POST" enctype="multipart/form-data" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-semibold mb-1 text-[var(--text-muted)]">Location Name</label>
+                    <input type="text" name="name" required class="w-full p-2.5 bg-transparent border border-[var(--border)] rounded-lg text-[var(--text-base)]">
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold mb-1 text-[var(--text-muted)]">Image File (JPG/PNG)</label>
+                    <input type="file" name="image" accept="image/*" required class="w-full p-2.5 bg-transparent border border-[var(--border)] rounded-lg text-[var(--text-base)]">
+                </div>
+                <div class="pt-4 flex justify-end gap-3">
+                    <button type="button" @click="showUploadModal = false" class="px-4 py-2 rounded-lg bg-gray-500/10">Cancel</button>
+                    <button type="submit" class="bg-[var(--accent)] text-white px-6 py-2 rounded-lg font-medium">Upload</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('alpine:init', () => {
+    Alpine.data('floorPlanManager', () => ({
+        showUploadModal: false,
+        activePlan: null,
+        activeImagePath: null,
+        selectedCameraToPlace: null,
+        previewCam: null,
+        
+        allCameras: [
+            {% for camera in cameras %}
+            { id: {{ camera.id }}, name: '{{ camera.name|replace("'", "\\'") }}', plan_id: {{ camera.floor_plan_id or 'null' }}, x: {{ camera.map_x or 0 }}, y: {{ camera.map_y or 0 }} },
+            {% endfor %}
+        ],
+
+        get unassignedCameras() {
+            return this.allCameras.filter(c => c.plan_id !== this.activePlan);
+        },
+        
+        get placedCameras() {
+            return this.allCameras.filter(c => c.plan_id === this.activePlan);
+        },
+
+        selectPlan(id, path) {
+            this.activePlan = id;
+            this.activeImagePath = path;
+            this.selectedCameraToPlace = null;
+            this.previewCam = null;
+        },
+
+        placeCamera(event) {
+            if (!this.selectedCameraToPlace || !this.activePlan) return;
+            
+            // Calculate X/Y percentage relative to the image
+            const img = document.getElementById('map-image');
+            const rect = img.getBoundingClientRect();
+            
+            // Ensure click was inside the actual image, not the container padding
+            if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+                return;
+            }
+
+            const x = ((event.clientX - rect.left) / rect.width) * 100;
+            const y = ((event.clientY - rect.top) / rect.height) * 100;
+
+            // Update local state
+            let cam = this.allCameras.find(c => c.id === this.selectedCameraToPlace);
+            if (cam) {
+                cam.plan_id = this.activePlan;
+                cam.x = x;
+                cam.y = y;
+            }
+
+            // Save to database
+            fetch('/api/camera/map-position/' + this.selectedCameraToPlace, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ floor_plan_id: this.activePlan, x: x, y: y })
+            });
+
+            this.selectedCameraToPlace = null;
+        },
+
+        removeCameraFromMap(id) {
+            let cam = this.allCameras.find(c => c.id === id);
+            if (cam) {
+                cam.plan_id = null;
+                cam.x = 0;
+                cam.y = 0;
+            }
+            this.previewCam = null;
+            
+            fetch('/api/camera/map-position/' + id, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ floor_plan_id: null, x: null, y: null })
+            });
+        },
+
+        openPreview(cam) {
+            this.previewCam = cam;
+        }
+    }))
+})
+</script>
+{% endblock %}

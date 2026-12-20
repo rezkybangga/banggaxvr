@@ -209,10 +209,15 @@ assert app.test_client().get('/api/resource-nuvra', base_url=base).status_code =
 assert client.get('/resource-nuvra', base_url=base).status_code == 200
 result = client.get('/api/resource-nuvra', base_url=base)
 assert result.cache_control.no_store and result.get_json()['cores']
+summary = client.get('/api/resource-nuvra?summary=1', base_url=base)
+assert summary.cache_control.no_store
+assert set(summary.get_json()) == {'cpu', 'cores', 'ffmpeg', 'active', 'level'}
+assert b'meter-summary' in client.get('/cctv-viewer', base_url=base).data
 with app.app_context():
     User.query.one().role = 'user'
     db.session.commit()
-for path in ['/resource-nuvra', '/api/resource-nuvra']:
+assert b'meter-summary' not in client.get('/cctv-viewer', base_url=base).data
+for path in ['/resource-nuvra', '/api/resource-nuvra', '/api/resource-nuvra?summary=1']:
     assert client.get(path, base_url=base).status_code in (302, 403)
 monitor = ResourceMonitor()
 engine = SimpleNamespace(ffmpeg_procs={1: SimpleNamespace(pid=42, poll=lambda: None)})

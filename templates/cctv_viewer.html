@@ -66,6 +66,39 @@
             </button>
             <span class="occupancy" x-text="slots.filter(Boolean).length + ' / ' + gridSize + ' slot terisi'"></span>
             {% if current_user.role == 'admin' %}
+            <div class="server-meter" x-data="serverMeter" x-cloak @click.outside="open = false" @keydown.escape.window="open = false" @visibilitychange.document="refresh()">
+                <button class="meter-summary" @click="open = !open" :aria-expanded="open" aria-controls="core-detail"
+                        title="Resource Nuvra - lihat semua core">
+                    <i data-lucide="cpu"></i>
+                    <span class="meter-item">CPU <b x-text="pct(stats.cpu)"></b>
+                        <span class="meter-line"><span :style="bar(stats.cpu)"></span></span>
+                    </span>
+                    <span class="meter-item">FFmpeg <b x-text="pct(stats.ffmpeg)"></b>
+                        <span class="meter-line"><span :style="bar(stats.ffmpeg)"></span></span>
+                    </span>
+                    <span class="meter-item"><span x-text="peak.index < 0 ? 'Core maks.' : 'Core ' + peak.index"></span>
+                        <b x-text="pct(peak.value)"></b>
+                        <span class="meter-line"><span :style="bar(peak.value)"></span></span>
+                    </span>
+                    <i data-lucide="chevron-down"></i>
+                </button>
+                <section id="core-detail" x-show="open">
+                    <div class="meter-title"><strong>Resource Nuvra</strong>
+                        <span x-text="stats.level || message" :style="{color: tone(stats.cpu)}"></span>
+                    </div>
+                    <p x-text="stats.level ? stats.cores.length + ' CPU logis / ' + stats.active + ' proses FFmpeg' : message"></p>
+                    <div class="core-list">
+                        <template x-for="(value, index) in stats.cores" :key="index">
+                            <div><span x-text="'Core ' + index"></span>
+                                <span class="meter-line"><span :style="bar(value)"></span></span>
+                                <b x-text="pct(value)"></b>
+                            </div>
+                        </template>
+                    </div>
+                    <p>Header menampilkan core tersibuk. CPU FFmpeg dihitung dari kapasitas seluruh server.</p>
+                    <a href="/resource-nuvra" target="_blank" rel="noopener">Lihat grafik lengkap <i data-lucide="external-link"></i></a>
+                </section>
+            </div>
             <a class="primary add-camera" href="/cameras" title="Tambah kamera"><i data-lucide="plus"></i><span>Tambah kamera</span></a>
             {% endif %}
         </div>
@@ -133,6 +166,44 @@
 </div>
 <script>
 document.addEventListener('alpine:init', () => {
+    {% if current_user.role == 'admin' %}
+    Alpine.data('serverMeter', () => ({
+        stats: {cores: []}, open: false, busy: false, timer: null,
+        message: 'Mengambil sampel...',
+        init() {
+            this.refresh();
+            this.timer = setInterval(() => this.refresh(), 2000);
+        },
+        destroy() { clearInterval(this.timer); },
+        async refresh() {
+            if (document.hidden || this.busy) return;
+            this.busy = true;
+            try {
+                const res = await fetch('/api/resource-nuvra?summary=1', {
+                    cache: 'no-store', signal: AbortSignal.timeout(6000)
+                });
+                if (!res.ok) throw new Error();
+                const data = await res.json();
+                if (!Array.isArray(data.cores)) throw new Error();
+                this.stats = data;
+                this.message = 'Mengambil sampel...';
+            } catch {
+                this.stats = {cores: []};
+                this.message = 'Data tidak tersedia';
+            } finally {
+                this.busy = false;
+            }
+        },
+        get peak() {
+            return this.stats.cores.reduce((best, value, index) =>
+                value != null && (best.value == null || value > best.value)
+                    ? {value, index} : best, {value: null, index: -1});
+        },
+        pct(v) { return v == null ? '\u2014' : v.toFixed(1).replace('.', ',') + '%'; },
+        tone(v) { return v == null ? '#62728d' : v >= 80 ? '#cf3652' : v >= 50 ? '#b56b00' : '#07866d'; },
+        bar(v) { return {width: (v ?? 0) + '%', background: this.tone(v)}; }
+    }));
+    {% endif %}
     Alpine.data('banggaXvrMonitor', () => ({
         sidebarOpen: window.innerWidth >= 768,
         zoomSlot: null,

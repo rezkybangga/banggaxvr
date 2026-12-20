@@ -579,6 +579,9 @@ def resource_nuvra_data():
         return 'Forbidden', 403
     from engine.resources import monitor
     data = monitor.sample(engine_manager)
+    if request.args.get('summary') == '1':
+        return jsonify(cpu=data['cpu'], ffmpeg=data['ffmpeg'], cores=data['cores'],
+                       level=data['level'], active=len(data['processes']))
     ids = [row['camera'] for row in data['processes']]
     names = dict(db.session.query(Camera.id, Camera.name).filter(Camera.id.in_(ids)).all()) if ids else {}
     rows = [dict(row, name=names.get(row['camera'], 'Kamera')) for row in data['processes']]

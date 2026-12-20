@@ -176,3 +176,29 @@ with TemporaryDirectory() as tmp, patch('engine.recorder.TEMP_DIR', tmp), patch.
         offset += size
     assert not samples and offset == len(response.data)
 print("16-channel wall check passed")
+
+# A slow wall request may outlast the old four-second viewer timeout.
+from threading import Event
+import sys
+key = ids[0]
+engine_manager.last_accessed[key] = time.time() - 7
+assert not engine_manager._idle(key)
+engine_manager.last_accessed[key] = time.time() - 14
+assert engine_manager._idle(key)
+with patch("engine.recorder.subprocess.Popen") as launch, patch("engine.recorder.shutil.which", return_value=sys.executable):
+    engine_manager._ffmpeg_loop(key, Event())
+    launch.assert_not_called()
+    assert engine_manager.get_status(key) == "Standby (Idle)"
+    stop = Event()
+    engine_manager.last_accessed[key] = time.time()
+    def started(*args, **kwargs):
+        stop.set()
+        return launch.return_value
+    launch.side_effect = started
+    launch.return_value.poll.return_value = None
+    engine_manager._ffmpeg_loop(key, stop)
+    cmd = launch.call_args.args[0]
+    assert cmd[cmd.index('-vf') + 1].startswith('fps=4,scale=')
+    launch.return_value.terminate.assert_called_once()
+    assert key not in engine_manager.ffmpeg_procs
+print("On-demand stream check passed")

@@ -20,6 +20,7 @@
             <div class="line">
                 <select x-model="selectedGroup" @change="selectGroup($event.target.value)" aria-label="Grup kamera">
                     <option value="all">Semua grup</option>
+                    {% if recorder_id %}<option value="recorder">NVR terpilih</option>{% endif %}
                     <template x-for="group in groups" :key="group.id">
                         <option :value="group.id" x-text="group.name"></option>
                     </template>
@@ -57,8 +58,11 @@
         <div class="viewer-head">
             <button x-show="!sidebarOpen" @click="sidebarOpen = true" title="Daftar kamera" aria-controls="camera-panel"><i data-lucide="menu"></i></button>
             <h1>CCTV Viewer</h1>
-            <button @click="autoPlay = !autoPlay; fillSlots()" :aria-pressed="autoPlay" title="Isi otomatis sesuai jumlah slot">
-                <i data-lucide="list-video"></i><span class="wide">Otomatis</span>
+            <button @click="fillSlots()" title="Buka kamera sesuai jumlah slot" aria-label="Isi grid">
+                <i data-lucide="list-video"></i><span class="wide">Isi grid</span>
+            </button>
+            <button @click="clearSlots()" title="Tutup semua kamera" aria-label="Tutup semua kamera">
+                <i data-lucide="square"></i><span class="wide">Tutup semua</span>
             </button>
             <span class="occupancy" x-text="slots.filter(Boolean).length + ' / ' + gridSize + ' slot terisi'"></span>
             {% if current_user.role == 'admin' %}
@@ -80,8 +84,8 @@
                     </button>
                     <template x-if="slot">
                         <div class="stream" @dblclick="toggleSlotFullscreen(index)">
-                            <template x-if="isPlaying && (gridSize <= 4 || wallFrames[slot.id])">
-                                <img :src="gridSize > 4 ? wallFrames[slot.id] : '/video_feed/' + slot.id" :alt="slot.name" :class="{zoomed: zoomSlot === index}">
+                            <template x-if="isPlaying && wallFrames[slot.id]">
+                                <img :src="wallFrames[slot.id]" :alt="slot.name" :class="{zoomed: zoomSlot === index}">
                             </template>
                             <button class="resume" x-show="!isPlaying" @click.stop="togglePlayAll()" title="Lanjutkan tayangan"><i data-lucide="play"></i></button>
                             <div class="stream-head" @dblclick.stop>
@@ -106,7 +110,7 @@
             <button @click="isMuted = !isMuted" :title="isMuted ? 'Nyalakan audio' : 'Bisukan audio'">
                 <span x-show="isMuted"><i data-lucide="volume-x"></i></span><span x-show="!isMuted"><i data-lucide="volume-2"></i></span>
             </button>
-            <button @click="toggleQuality()" x-text="quality" title="Kualitas video"></button>
+            <span class="wide" x-text="slots.filter(Boolean).length > 4 ? 'Hemat - 2 fps' : 'Hemat - 4 fps'"></span>
             <div class="spacer"></div>
             <button x-show="showPwaInstallBtn" x-cloak @click="promptPwaInstall()" title="Pasang aplikasi"><i data-lucide="download"></i></button>
             <button class="grid-toggle" @click.stop="showGridMenu = !showGridMenu" :aria-expanded="showGridMenu" title="Pilih tata letak">
@@ -133,13 +137,13 @@ document.addEventListener('alpine:init', () => {
         gridSize: 4,
         slots: Array(4).fill(null),
         selectedSlot: 0,
-        selectedGroup: 'all',
+        selectedGroup: {{ ('recorder' if recorder_id else 'all')|tojson }},
         searchQuery: '',
         filterMode: 'all',
         showGridMenu: false,
         isPlaying: true,
         isMuted: true,
-        quality: 'HD',
+        lastRequest: 0,
         isRefreshing: false,
         showIosInstallHint: false,
         showPwaInstallBtn: false,
@@ -147,7 +151,7 @@ document.addEventListener('alpine:init', () => {
 
         recorderId: {{ recorder_id|default(none)|tojson }},
         preferredId: {{ active_cam_id|default(none)|tojson }},
-        autoPlay: true,
+        wallFailed: false,
         loadingStatus: false,
         wallFrames: {},
         wallBusy: false,
@@ -169,10 +173,11 @@ document.addEventListener('alpine:init', () => {
                 this.$watch(field, () => this.filterCameras());
             }
             this.filterCameras();
-
+            const direct = this.allCameras.find(c => c.id === this.preferredId);
+            if (direct && !this.recorderId) this.assignToActiveSlot(direct);
             this.fetchStatuses();
             this.statusTimer = setInterval(() => this.fetchStatuses(), 3000);
-            this.wallTimer = setInterval(() => this.refreshWall(), 300);
+            this.wallTimer = setInterval(() => this.refreshWall(), 250);
 
             // Check PWA Installation state
             const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -215,10 +220,13 @@ document.addEventListener('alpine:init', () => {
         async refreshWall() {
             if (this.wallBusy) return;
             const ids = [...new Set(this.slots.filter(Boolean).map(c => c.id))];
-            if (this.gridSize <= 4 || !this.isPlaying || !ids.length || document.hidden) {
+            if (!this.isPlaying || !ids.length || document.hidden) {
                 if (Object.keys(this.wallFrames).length) this.replaceFrames({});
                 return;
             }
+            const now = Date.now();
+            if (ids.length > 4 && now - this.lastRequest < 450) return;
+            this.lastRequest = now;
             this.wallBusy = true;
             try {
                 const res = await fetch('/api/viewer/frames?ids=' + ids.join(','), {
@@ -226,7 +234,7 @@ document.addEventListener('alpine:init', () => {
                 });
                 if (!res.ok || !res.headers.has('X-Frames')) throw new Error();
                 const data = await res.blob();
-                if (!this.wallTimer || !this.isPlaying || this.gridSize <= 4) return;
+                if (!this.wallTimer || !this.isPlaying || document.hidden) return;
                 const next = {};
                 let offset = 0;
                 for (const part of res.headers.get('X-Frames').split(',')) {
@@ -237,8 +245,10 @@ document.addEventListener('alpine:init', () => {
                     }
                     offset += size;
                 }
+                this.wallFailed = false;
                 this.replaceFrames(next);
             } catch {
+                this.wallFailed = true;
                 this.replaceFrames({});
             } finally {
                 this.wallBusy = false;
@@ -246,8 +256,8 @@ document.addEventListener('alpine:init', () => {
         },
 
         filterCameras() {
-            let list = this.allCameras;
-            if (this.selectedGroup !== 'all') {
+            let list = this.recorderId ? this.allCameras.filter(c => c.recorderId === this.recorderId) : this.allCameras;
+            if (!['all','recorder'].includes(this.selectedGroup)) {
                 list = list.filter(c => c.groupId == this.selectedGroup);
             }
             if (this.searchQuery.trim() !== '') {
@@ -263,33 +273,25 @@ document.addEventListener('alpine:init', () => {
 
         selectGroup(value) {
             this.selectedGroup = value;
-            this.recorderId = null;
-            this.preferredId = null;
-            this.autoPlay = true;
+            this.recorderId = value === 'recorder' ? {{ recorder_id|default(none)|tojson }} : null;
+            this.clearSlots();
+            this.filterCameras();
+        },
+
+        clearSlots() {
             this.zoomSlot = null;
             this.selectedSlot = 0;
             this.slots = Array(this.gridSize).fill(null);
-            this.fillSlots();
+            this.replaceFrames({});
         },
 
         fillSlots() {
-            if (!this.isPlaying || !this.autoPlay) return;
-            const eligible = this.allCameras.filter(c =>
-                (this.selectedGroup === 'all' || c.groupId == this.selectedGroup) &&
-                (!this.recorderId || c.recorderId === this.recorderId));
-            const priority = c => c.id === this.preferredId ? 0 :
-                this.cameraStatus(c.id) === 'Live' ? 1 : c.recorderId ? 2 : 3;
-            eligible.sort((a,b) => priority(a) - priority(b));
-            const picks = eligible.slice(0, this.gridSize);
-            const wanted = new Set(picks.map(c => c.id));
-            const slots = this.slots.map(c => c && wanted.has(c.id) ? c : null);
-            for (const camera of picks) {
-                if (!slots.some(c => c?.id === camera.id)) slots[slots.indexOf(null)] = camera;
-            }
-            if (slots.some((c,i) => c?.id !== this.slots[i]?.id)) {
-                this.slots = slots;
-                this.$nextTick(() => window.lucide?.createIcons());
-            }
+            this.clearSlots();
+            this.isPlaying = true;
+            this.filteredCameras.slice(0, this.gridSize).forEach((camera, i) => {
+                this.slots[i] = camera;
+            });
+            this.$nextTick(() => window.lucide?.createIcons());
         },
 
         async fetchStatuses() {
@@ -304,7 +306,7 @@ document.addEventListener('alpine:init', () => {
                 this.cameraStatuses = data.statuses;
                 if (JSON.stringify(this.groups) !== JSON.stringify(data.groups)) {
                     this.groups = data.groups;
-                    if (!this.groups.some(g => g.id == this.selectedGroup)) this.selectedGroup = 'all';
+                    if (!this.recorderId && !this.groups.some(g => g.id == this.selectedGroup)) this.selectedGroup = 'all';
                 }
                 if (JSON.stringify(this.allCameras) !== JSON.stringify(data.cameras)) {
                     this.allCameras = data.cameras;
@@ -312,10 +314,8 @@ document.addEventListener('alpine:init', () => {
                     this.slots = this.slots.map(s => s ? byId.get(s.id) || null : null);
                     this.filterCameras();
                 }
-                this.fillSlots();
             } catch {
                 this.cameraStatuses = {};
-                if (!this.slots.some(Boolean)) this.fillSlots();
             } finally {
                 this.loadingStatus = false;
             }
@@ -323,9 +323,15 @@ document.addEventListener('alpine:init', () => {
         },
 
         cameraStatus(id) {
+            if (this.isCameraActive(id) && this.isPlaying) {
+                if (this.wallFailed) return 'Jaringan terganggu';
+                if (this.wallFrames[id]) return 'Live';
+                if (this.cameraStatuses[id]?.startsWith('Live')) return 'Menunggu gambar';
+            }
             const st = this.cameraStatuses[id];
             if (st && st.includes('Live')) return 'Live';
-            if (st === 'Error' || st === 'Reconnecting...') return 'Terputus';
+            if (st === 'Error') return 'Terputus';
+            if (st === 'Reconnecting...') return 'Menyambung ulang';
             if (st === 'Stopped') return 'Siaga';
             if (st && st.includes('onnecting')) return 'Koneksi…';
             return st ? 'Siaga' : '–';
@@ -341,7 +347,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         assignToActiveSlot(camera) {
-            this.autoPlay = false;
+            this.isPlaying = true;
             if (window.innerWidth < 768) this.sidebarOpen = false;
             this.zoomSlot = null;
             this.slots[this.selectedSlot] = { id: camera.id, name: camera.name };
@@ -352,7 +358,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         openSingleView(camera) {
-            this.autoPlay = false;
+            this.isPlaying = true;
             this.setGrid(1);
             this.slots[0] = { id: camera.id, name: camera.name };
             this.selectedSlot = 0;
@@ -360,7 +366,6 @@ document.addEventListener('alpine:init', () => {
         },
 
         closeSlot(index) {
-            this.autoPlay = false;
             this.slots[index] = null;
             if (this.zoomSlot === index) this.zoomSlot = null;
         },
@@ -374,18 +379,12 @@ document.addEventListener('alpine:init', () => {
                 newSlots[i] = this.slots[i];
             }
             this.slots = newSlots;
-            this.fillSlots();
             if (this.selectedSlot >= size) this.selectedSlot = 0;
             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
         },
 
         togglePlayAll() {
             this.isPlaying = !this.isPlaying;
-            if (this.isPlaying) this.fillSlots();
-        },
-
-        toggleQuality() {
-            this.quality = this.quality === 'HD' ? 'SD' : 'HD';
         },
 
         toggleDigitalZoom() {

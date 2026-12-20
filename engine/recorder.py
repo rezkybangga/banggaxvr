@@ -1,3 +1,4 @@
+import atexit
 import cv2
 import threading
 import time
@@ -65,6 +66,7 @@ class EngineManager:
         self.ffmpeg_procs = {}   # camera_id -> subprocess.Popen
         self.storage_path = os.path.join(BASE_DIR, 'storage', 'videos')
         
+        atexit.register(self.shutdown)
         self.connecting_frames = self._generate_connecting_frames()
         self.fallback_frame = self.connecting_frames[0] if self.connecting_frames else b''
 
@@ -354,6 +356,28 @@ class EngineManager:
         thread.start()
         self.cameras[camera_id] = thread
 
+    def shutdown(self):
+        # A graceful Gunicorn reload must not leave RTSP decoders running.
+        with self.start_lock:
+            for event in list(self.stop_events.values()):
+                event.set()
+            children = list(self.ffmpeg_procs.values())
+        for child in children:
+            if child.poll() is None:
+                try:
+                    child.terminate()
+                except OSError:
+                    pass
+        deadline = time.monotonic() + 3
+        for child in children:
+            try:
+                child.wait(timeout=max(0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                try:
+                    child.kill()
+                except OSError:
+                    pass
+
     def stop_camera(self, camera_id):
         if camera_id in self.stop_events:
             self.stop_events[camera_id].set()
@@ -375,12 +399,17 @@ class EngineManager:
             if cam and (cam.is_recording or self.get_viewer_count(camera_id) > 0):
                 self.start_camera(camera_id)
 
+    def _idle(self, camera_id):
+        return (self.get_viewer_count(camera_id) == 0 and
+                time.time() - self.last_accessed.get(camera_id, 0) > 12)
+
     def _ffmpeg_loop(self, camera_id, stop_event):
         base_path = self._get_storage_dir()
         cam_dir = os.path.join(base_path, str(camera_id))
         ffmpeg_bin = shutil.which('ffmpeg') or os.path.join(BIN_DIR, 'ffmpeg.exe')
         jpg_path = os.path.join(TEMP_DIR, f'cam_{camera_id}.jpg')
         
+        retry = 1
         while not stop_event.is_set():
             # Query fresh camera config
             with self.app.app_context():
@@ -403,17 +432,18 @@ class EngineManager:
             if is_recording:
                 os.makedirs(cam_dir, exist_ok=True)
 
-            # On-Demand Logic: If NOT recording, and no viewers active in last 4s, stay in Standby!
+            # Retire idle workers, including their database polling. Serialize
+            # retirement with start_camera so a new request cannot be lost.
             if not is_recording:
-                viewers = self.get_viewer_count(camera_id)
-                last_seen = self.last_accessed.get(camera_id, 0)
-                if viewers == 0 and (time.time() - last_seen > 4):
-                    self.statuses[camera_id] = "Standby (Idle)"
-                    time.sleep(1)
-                    continue
+                with self.start_lock:
+                    if stop_event.is_set():
+                        return
+                    if self._idle(camera_id):
+                        self.cameras.pop(camera_id, None)
+                        self.stop_events.pop(camera_id, None)
+                        self.statuses[camera_id] = "Standby (Idle)"
+                        return
 
-            # PRO RESOLUTION SELECTION (Anti-Bentrok Ezviz & Imou):
-            # For Live View, ALWAYS use Sub-Stream so the Ezviz/Imou phone app has zero limits!
             if not is_recording:
                 target_url = sub_stream_url if sub_stream_url else auto_detect_substream(stream_url)
             else:
@@ -429,9 +459,9 @@ class EngineManager:
                 ffmpeg_bin,
                 '-y',
                 '-rtsp_transport', 'tcp',
-                '-timeout', '5000000',
-                '-fflags', 'nobuffer+discardcorrupt',
-                '-flags', 'low_delay',
+                '-timeout', '12000000',
+                '-fflags', '+discardcorrupt',
+                '-threads', '1', '-filter_threads', '1',
                 '-i', target_url
             ]
             
@@ -443,44 +473,47 @@ class EngineManager:
                 ])
                 
             cmd.extend([
-                '-atomic_writing', '1', '-update', '1', '-r', '15', '-q:v', '2', jpg_path
+                '-map', '0:v:0', '-an', '-threads', '1',
+                '-vf', "fps=4,scale=w='min(iw,640)':h=-2:flags=fast_bilinear",
+                '-atomic_writing', '1', '-update', '1', '-q:v', '6', jpg_path
             ])
             
+            proc = None
             try:
                 proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 self.ffmpeg_procs[camera_id] = proc
-                
-                while proc.poll() is None:
-                    if stop_event.is_set():
-                        proc.terminate()
+                last_frame = time.monotonic()
+                while proc.poll() is None and not stop_event.wait(1):
+                    if not is_recording and self._idle(camera_id):
                         break
-                        
-                    # Check if all viewers disconnected from Live View
-                    if not is_recording:
-                        viewers = self.get_viewer_count(camera_id)
-                        last_seen = self.last_accessed.get(camera_id, 0)
-                        if viewers == 0 and (time.time() - last_seen > 4):
-                            proc.terminate()
-                            try:
-                                proc.wait(timeout=2)
-                            except:
-                                proc.kill()
-                            break
-                            
-                    time.sleep(1)
-                    
-            except Exception as e:
-                self.statuses[camera_id] = "Error"
-            
+                    if self.get_status(camera_id).startswith("Live"):
+                        last_frame = time.monotonic()
+                        retry = 1
+                    elif not is_recording and time.monotonic() - last_frame > 20:
+                        self.app.logger.warning("Camera %s: no fresh preview, restarting", camera_id)
+                        break
+                if proc.poll() is not None and not stop_event.is_set():
+                    self.app.logger.warning("Camera %s: FFmpeg exit %s", camera_id, proc.returncode)
+            except OSError as exc:
+                self.app.logger.warning("Camera %s: FFmpeg OS error %s", camera_id, exc.errno)
+            finally:
+                if proc is not None:
+                    if proc.poll() is None:
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=3)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait()
+                    if self.ffmpeg_procs.get(camera_id) is proc:
+                        self.ffmpeg_procs.pop(camera_id, None)
             if stop_event.is_set():
-                break
-
-            if not is_recording and self.get_viewer_count(camera_id) == 0:
-                self.statuses[camera_id] = "Standby (Idle)"
-                time.sleep(1)
-            else:
-                self.statuses[camera_id] = "Reconnecting..."
-                time.sleep(2)
+                return
+            if not is_recording and self._idle(camera_id):
+                continue
+            self.statuses[camera_id] = "Reconnecting..."
+            stop_event.wait(retry)
+            retry = min(15, retry * 2)
 
         self.statuses[camera_id] = "Stopped"
 
@@ -514,7 +547,7 @@ class EngineManager:
                             connecting_frame = self.get_connecting_frame(anim_idx)
                             anim_idx += 1
                             yield (b'--frame\r\n' b'Content-Type: image/jpeg\r\n\r\n' + connecting_frame + b'\r\n')
-                            time.sleep(0.06)
+                            time.sleep(0.25)
                             continue
                             
                         with open(jpg_path, 'rb') as f:
@@ -529,7 +562,7 @@ class EngineManager:
                         connecting_frame = self.get_connecting_frame(anim_idx)
                         anim_idx += 1
                         yield (b'--frame\r\n' b'Content-Type: image/jpeg\r\n\r\n' + connecting_frame + b'\r\n')
-                        time.sleep(0.06)
+                        time.sleep(0.25)
                         continue
                 except (GeneratorExit, StopIteration):
                     # Client browser closed connection or removed camera slot!
@@ -537,6 +570,6 @@ class EngineManager:
                 except Exception:
                     pass
                     
-                time.sleep(0.06)
+                time.sleep(0.25)
         finally:
             self.remove_viewer(camera_id)

@@ -237,9 +237,16 @@ engine_manager.last_accessed[key] = time.time() - 7
 assert not engine_manager._idle(key)
 engine_manager.last_accessed[key] = time.time() - 14
 assert engine_manager._idle(key)
-with patch("engine.recorder.subprocess.Popen") as launch, patch("engine.recorder.shutil.which", return_value=sys.executable):
+# Popen is shared by the recorder and MediaMTX. Stub relay setup so the
+# offline check never launches or contacts the site's configured relay.
+with (
+    patch.object(engine_manager.relay, 'path', return_value='cam_test') as relay_path,
+    patch("engine.recorder.subprocess.Popen") as launch,
+    patch("engine.recorder.shutil.which", return_value=sys.executable),
+):
     engine_manager._ffmpeg_loop(key, Event())
     launch.assert_not_called()
+    relay_path.assert_not_called()
     assert engine_manager.get_status(key) == "Standby (Idle)"
     stop = Event()
     engine_manager.last_accessed[key] = time.time()
@@ -249,7 +256,13 @@ with patch("engine.recorder.subprocess.Popen") as launch, patch("engine.recorder
     launch.side_effect = started
     launch.return_value.poll.return_value = None
     engine_manager._ffmpeg_loop(key, stop)
+    launch.assert_called_once()
     cmd = launch.call_args.args[0]
+    if engine_manager.relay.host:
+        relay_path.assert_called_once()
+        assert cmd[cmd.index('-i') + 1].endswith('/cam_test')
+    else:
+        relay_path.assert_not_called()
     assert cmd[cmd.index('-vf') + 1].startswith('fps=4,scale=')
     launch.return_value.terminate.assert_called_once()
     assert key not in engine_manager.ffmpeg_procs

@@ -182,3 +182,7 @@ body {margin:0;overflow:hidden;background:#f5f7fb}
     #core-detail {width:100%}
     .viewer-head h1 {font-size:15px}
 }
+
+.stream .status.delayed {display:flex;background:#452607ed;color:#ffe1a5;max-width:calc(100% - 12px);font-size:11px;line-height:1.2;left:6px;bottom:6px}
+.stream .status.delayed::before {background:#ffbc49}
+.stream img.held {opacity:.68}

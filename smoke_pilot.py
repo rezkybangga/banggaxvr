@@ -175,6 +175,24 @@ with TemporaryDirectory() as tmp, patch('engine.recorder.TEMP_DIR', tmp), patch.
         assert response.data[offset:offset + size] == samples.pop(key)
         offset += size
     assert not samples and offset == len(response.data)
+    stamps = {int(part.split(':')[0]): stamp.split(':')[0]
+              for part, stamp in zip(response.headers['X-Frames'].split(','),
+                                     response.headers['X-Frame-Times'].split(','))}
+    since = '&since=' + ','.join(stamps[k] for k in ids)
+    assert client.get(url + since, base_url=base).data == b''
+    # Only channel four changes, then a partial response while it restarts.
+    key = ids[3]
+    frame = Path(tmp) / f'cam_{key}.jpg'
+    os.utime(frame, (time.time(), time.time() + 0.01))
+    changed = client.get(url + since, base_url=base)
+    assert changed.headers['X-Frames'] == f'{key}:{frame.stat().st_size}'
+    engine_manager.statuses[key] = 'Reconnecting...'
+    partial = client.get(url, base_url=base)
+    assert len(partial.headers['X-Frames'].split(',')) == 15
+    with patch.dict(engine_manager.cameras, {key: object()}):
+        engine_manager.last_accessed[key] = time.time() - 20
+        client.get(f'/api/camera_statuses?viewer=1&watch={key}', base_url=base)
+        assert not engine_manager._idle(key)
 print("16-channel wall check passed")
 
 # A slow wall request may outlast the old four-second viewer timeout.

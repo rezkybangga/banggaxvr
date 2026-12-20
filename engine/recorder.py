@@ -399,6 +399,11 @@ class EngineManager:
             if cam and (cam.is_recording or self.get_viewer_count(camera_id) > 0):
                 self.start_camera(camera_id)
 
+    def keep_watching(self, camera_id):
+        with self.start_lock:
+            if camera_id in self.cameras:
+                self.last_accessed[camera_id] = time.time()
+
     def _idle(self, camera_id):
         return (self.get_viewer_count(camera_id) == 0 and
                 time.time() - self.last_accessed.get(camera_id, 0) > 12)

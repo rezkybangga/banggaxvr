@@ -372,6 +372,12 @@ def get_camera_status():
         return jsonify(recorders=connection_states(),
                        statuses={id: engine_manager.get_status(id) for id, in db.session.query(Camera.id)})
     if request.args.get('viewer') == '1':
+        # A slow JPEG response must not expire a visible channel's idle timer.
+        watching = request.args.get('watch', '').split(',')
+        if len(watching) <= 25:
+            for value in watching:
+                if value.isascii() and value.isdigit() and len(value) <= 10:
+                    engine_manager.keep_watching(int(value))
         rows = (db.session.query(Camera.id, Camera.name, Camera.group_id, SpcChannel.recorder_id)
                 .outerjoin(SpcChannel, Camera.id == SpcChannel.camera_id)
                 .order_by(Camera.id).all())
@@ -708,21 +714,30 @@ def viewer_frames():
         return 'Invalid camera list', 400
     ids = set(map(int, raw))
     rows = db.session.query(Camera.id).filter(Camera.id.in_(ids)).all()
-    frames, index = [], []
+    import time
+    frames, index, stamps = [], [], []
+    known = dict(zip(raw, request.args.get('since', '').split(',')))
     for camera_id, in rows:
         engine_manager.start_camera(camera_id)
         if not engine_manager.get_status(camera_id).startswith('Live'):
             continue
         try:
             with open(os.path.join(TEMP_DIR, f'cam_{camera_id}.jpg'), 'rb') as source:
+                info = os.fstat(source.fileno())
+                stamp = str(info.st_mtime_ns)
+                if known.get(str(camera_id)) == stamp:
+                    continue
                 frame = source.read()
         except OSError:
             continue
         if frame.startswith(b'\xff\xd8') and frame.endswith(b'\xff\xd9'):
             frames.append(frame)
             index.append(f'{camera_id}:{len(frame)}')
+            age_ms = max(0, int((time.time() - info.st_mtime) * 1000))
+            stamps.append(f'{stamp}:{age_ms}')
     return Response(b''.join(frames), mimetype='application/octet-stream',
-                    headers={'X-Frames': ','.join(index), 'Cache-Control': 'private, no-store'})
+                    headers={'X-Frames': ','.join(index), 'X-Frame-Times': ','.join(stamps),
+                             'Cache-Control': 'private, no-store'})
 
 
 @app.route('/video_feed/<int:camera_id>')

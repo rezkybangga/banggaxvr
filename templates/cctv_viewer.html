@@ -118,7 +118,7 @@
                     <template x-if="slot">
                         <div class="stream" @dblclick="toggleSlotFullscreen(index)">
                             <template x-if="isPlaying && wallFrames[slot.id]">
-                                <img :src="wallFrames[slot.id]" :alt="slot.name" :class="{zoomed: zoomSlot === index, original: originalRatio}">
+                                <img :src="wallFrames[slot.id]" :alt="slot.name" :class="{zoomed: zoomSlot === index, original: originalRatio, held: delayed(slot.id)}">
                             </template>
                             <button class="resume" x-show="!isPlaying" @click.stop="togglePlayAll()" title="Lanjutkan tayangan"><i data-lucide="play"></i></button>
                             <div class="stream-head" @dblclick.stop>
@@ -126,7 +126,7 @@
                                 <button @click.stop="toggleSlotFullscreen(index)" title="Layar penuh"><i data-lucide="maximize"></i></button>
                                 <button @click.stop="closeSlot(index)" title="Tutup slot"><i data-lucide="x"></i></button>
                             </div>
-                            <span class="status" :class="{live: isPlaying && cameraStatus(slot.id) === 'Live'}" x-text="isPlaying ? cameraStatus(slot.id) : 'Dijeda'"></span>
+                            <span class="status" :class="{live: isPlaying && cameraStatus(slot.id) === 'Live', delayed: delayed(slot.id)}" x-text="isPlaying ? cameraStatus(slot.id) : 'Dijeda'"></span>
                         </div>
                     </template>
                 </div>
@@ -228,6 +228,8 @@ document.addEventListener('alpine:init', () => {
         wallFailed: false,
         loadingStatus: false,
         wallFrames: {},
+        frameTimes: {},
+        wallClock: 0,
         wallBusy: false,
         wallTimer: null,
         statusTimer: null,
@@ -285,46 +287,75 @@ document.addEventListener('alpine:init', () => {
             this.replaceFrames({});
         },
 
-        replaceFrames(next) {
-            const old = Object.values(this.wallFrames);
+        replaceFrames(next, times = {}) {
+            const old = Object.entries(this.wallFrames).filter(([id,url]) => next[id] !== url);
+            this.frameTimes = times;
             this.wallFrames = next;
-            this.$nextTick(() => old.forEach(url => URL.revokeObjectURL(url)));
+            this.$nextTick(() => old.forEach(([,url]) => URL.revokeObjectURL(url)));
+        },
+
+        delayed(id) {
+            return this.isPlaying && !!this.wallFrames[id] &&
+                this.wallClock - this.frameTimes[id].at > 2000;
         },
 
         async refreshWall() {
+            this.wallClock = performance.now();
             if (this.wallBusy) return;
             const ids = [...new Set(this.slots.filter(Boolean).map(c => c.id))];
             if (!this.isPlaying || !ids.length || document.hidden) {
                 if (Object.keys(this.wallFrames).length) this.replaceFrames({});
                 return;
             }
-            const now = Date.now();
-            if (ids.length > 4 && now - this.lastRequest < 450) return;
-            this.lastRequest = now;
+            if (ids.length > 4 && this.wallClock - this.lastRequest < 450) return;
+            this.lastRequest = this.wallClock;
             this.wallBusy = true;
+            const pending = [];
             try {
-                const res = await fetch('/api/viewer/frames?ids=' + ids.join(','), {
+                const since = ids.map(id => this.frameTimes[id]?.stamp || '').join(',');
+                const res = await fetch('/api/viewer/frames?ids=' + ids.join(',') + '&since=' + since, {
                     cache: 'no-store', signal: AbortSignal.timeout(6000)
                 });
-                if (!res.ok || !res.headers.has('X-Frames')) throw new Error();
+                if (!res.ok || res.redirected) throw new Error();
                 const data = await res.blob();
-                if (!this.wallTimer || !this.isPlaying || document.hidden) return;
-                const next = {};
+                const stamps = (res.headers.get('X-Frame-Times') || '').split(',');
                 let offset = 0;
-                for (const part of res.headers.get('X-Frames').split(',')) {
+                for (const [i,part] of (res.headers.get('X-Frames') || '').split(',').entries()) {
                     if (!part) continue;
                     const [id, size] = part.split(':').map(Number);
-                    if (size > 0 && offset + size <= data.size && this.isCameraActive(id)) {
-                        next[id] = URL.createObjectURL(data.slice(offset, offset + size, 'image/jpeg'));
-                    }
+                    if (!ids.includes(id) || !Number.isSafeInteger(size) || size <= 0 || offset + size > data.size) throw new Error();
+                    const [stamp, age] = (stamps[i] || '').split(':');
+                    const url = URL.createObjectURL(data.slice(offset, offset + size, 'image/jpeg'));
+                    const image = new Image();
+                    image.src = url;
+                    pending.push({id, url, stamp, at: this.lastRequest - (Number(age) || 0),
+                                  decoded: image.decode().then(() => true, () => false)});
                     offset += size;
                 }
+                if (offset !== data.size) throw new Error();
+                const valid = await Promise.all(pending.map(item => item.decoded));
+                if (!this.wallTimer || !this.isPlaying || document.hidden) return;
+                // A partial batch only replaces channels with a new, decodable JPEG.
+                const next = {}, times = {};
+                for (const id of ids) {
+                    if (!this.isCameraActive(id) || !this.wallFrames[id]) continue;
+                    next[id] = this.wallFrames[id];
+                    times[id] = this.frameTimes[id];
+                }
+                pending.forEach(({id,url,stamp,at}, i) => {
+                    if (!valid[i] || !this.isCameraActive(id)) return;
+                    next[id] = url;
+                    times[id] = {stamp, at};
+                });
                 this.wallFailed = false;
-                this.replaceFrames(next);
+                this.wallClock = performance.now();
+                this.replaceFrames(next, times);
             } catch {
                 this.wallFailed = true;
-                this.replaceFrames({});
             } finally {
+                for (const {id,url} of pending) {
+                    if (this.wallFrames[id] !== url) URL.revokeObjectURL(url);
+                }
                 this.wallBusy = false;
             }
         },
@@ -372,7 +403,9 @@ document.addEventListener('alpine:init', () => {
             if (this.loadingStatus) return;
             this.loadingStatus = true;
             try {
-                const res = await fetch('/api/camera_statuses?viewer=1', {
+                const watch = this.isPlaying && !document.hidden
+                    ? this.slots.filter(Boolean).map(camera => camera.id).join(',') : '';
+                const res = await fetch('/api/camera_statuses?viewer=1&watch=' + watch, {
                     cache:'no-store', signal: AbortSignal.timeout(10000)
                 });
                 if (!res.ok) throw new Error();
@@ -398,9 +431,15 @@ document.addEventListener('alpine:init', () => {
 
         cameraStatus(id) {
             if (this.isCameraActive(id) && this.isPlaying) {
-                if (this.wallFailed) return 'Jaringan terganggu';
+                if (this.delayed(id)) {
+                    const age = Math.max(0, Math.floor((this.wallClock - this.frameTimes[id].at) / 1000));
+                    return 'Gambar terakhir ' + age + ' dtk lalu';
+                }
                 if (this.wallFrames[id]) return 'Live';
-                if (this.cameraStatuses[id]?.startsWith('Live')) return 'Menunggu gambar';
+                if (this.wallFailed) return 'Jaringan terganggu';
+                if (this.cameraStatuses[id] === 'Error') return 'Terputus';
+                if (this.cameraStatuses[id] === 'Reconnecting...') return 'Menyambung ulang';
+                return 'Menunggu gambar';
             }
             const st = this.cameraStatuses[id];
             if (st && st.includes('Live')) return 'Live';

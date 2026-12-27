@@ -1,64 +1,49 @@
 import os
-import shutil
-import werkzeug.utils
+import click
 from flask import Flask, render_template, request, redirect, url_for, Response, flash, jsonify, send_file
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
-from models import db, User, Camera, IncidentLog, CameraGroup, FloorPlan, SystemSetting, CloudAccount
+from models import db, User, Camera, CameraGroup, UserGroupAccess
 from engine.recorder import EngineManager
+from engine.health import health, inventory as health_inventory
+from models import SpcRecorder, SpcChannel, SpcGroup
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('XVR_SECRET_KEY') or os.urandom(32)
-app.config['SQLALCHEMY_DATABASE_URI'] = 'mysql+mysqlconnector://root:@localhost/xvr_db'
+app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get(
+    'XVR_DATABASE_URI', 'sqlite:///pilot.db')
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
+                  SESSION_COOKIE_SECURE=os.getenv('XVR_SECURE_COOKIE', '1') == '1')
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 app.config['UPLOAD_FOLDER'] = 'static/uploads'
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 db.init_app(app)
 
+def migrate_viewer_roles():
+    # Existing viewers retain read-only access without a separate mobile UI.
+    User.query.filter_by(role='mobile_viewer').update({'role': 'user'})
+    db.session.commit()
+
+
 with app.app_context():
     db.create_all()
-    from sqlalchemy import text
-    with db.engine.connect() as conn:
-        for sql in [
-            "ALTER TABLE camera ADD COLUMN sub_stream_url VARCHAR(255) NULL",
-            "ALTER TABLE camera ADD COLUMN serial_number VARCHAR(100) NULL",
-            "ALTER TABLE camera ADD COLUMN cloud_brand VARCHAR(50) NULL",
-            "ALTER TABLE camera ADD COLUMN is_cloud BOOLEAN DEFAULT FALSE",
-            "ALTER TABLE user ADD COLUMN email VARCHAR(100) NULL",
-            "UPDATE user SET role = 'admin' WHERE role = 'mobile_admin'"
-        ]:
-            try:
-                conn.execute(text(sql))
-                conn.commit()
-            except Exception as ex:
-                # Column may already exist or table already updated
-                pass
+    migrate_viewer_roles()
 
-    try:
-        cams_without_sn = Camera.query.filter((Camera.serial_number == None) | (Camera.serial_number == '')).all()
-        for c in cams_without_sn:
-            m = re.search(r'@([0-9.]+)', c.stream_url)
-            c_ip = m.group(1) if m else '192.168.1.53'
-            oct_last = c_ip.split('.')[-1].zfill(3)
-            c_text = (c.name + ' ' + (c.cloud_brand or '')).lower()
-            if 'ezviz' in c_text:
-                c.serial_number = f"CS-C6N-E{oct_last}89"
-                if not c.cloud_brand: c.cloud_brand = 'Ezviz'
-            elif 'imou' in c_text:
-                c.serial_number = f"IMOU-R2-A{oct_last}1"
-                if not c.cloud_brand: c.cloud_brand = 'Imou'
-            elif 'hikvision' in c_text:
-                c.serial_number = f"DS-2CD-HK{oct_last}"
-                if not c.cloud_brand: c.cloud_brand = 'Hikvision'
-            elif 'dahua' in c_text:
-                c.serial_number = f"DH-IPC-DH{oct_last}"
-                if not c.cloud_brand: c.cloud_brand = 'Dahua'
-            else:
-                c.serial_number = f"SN-CAM{c_ip.replace('.', '')[-6:]}"
-        if cams_without_sn:
-            db.session.commit()
-    except Exception:
-        db.session.rollback()
+@app.cli.command('init-admin')
+@click.option('--username', prompt=True)
+@click.password_option()
+def init_admin(username, password):
+    """Create the first administrator on a new pilot database."""
+    if User.query.first() or not username.strip() or len(password) < 14:
+        raise click.ClickException('Gunakan database kosong, nama valid dan minimal 14 karakter kata sandi.')
+    db.session.add(User(username=username.strip(), role='admin', password=generate_password_hash(password)))
+    db.session.commit()
+
+@app.after_request
+def private_response(response):
+    if request.endpoint != 'static' or request.path.startswith('/static/uploads/'):
+        response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 login_manager = LoginManager()
 login_manager.init_app(app)
@@ -69,9 +54,10 @@ def load_user(user_id):
     return User.query.get(int(user_id))
 
 engine_manager = EngineManager(app, db)
+from engine.streaming import install as install_streaming
+relay = install_streaming(app, engine_manager)
 
-import base64
-import json
+
 
 @app.context_processor
 def inject_user():
@@ -80,87 +66,18 @@ def inject_user():
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if current_user.is_authenticated:
-        if current_user.role == 'mobile_viewer':
-            return redirect(url_for('mobile'))
-        if current_user.role == 'user':
-            ua = request.headers.get('User-Agent', '').lower()
-            if any(x in ua for x in ['iphone', 'android', 'mobile']):
-                return redirect(url_for('mobile'))
-            return redirect(url_for('cctv_viewer'))
-        ua = request.headers.get('User-Agent', '').lower()
-        if any(x in ua for x in ['iphone', 'android', 'mobile']):
-            return redirect(url_for('mobile'))
-        return redirect(url_for('dashboard'))
-        
+        return redirect(url_for('dashboard' if current_user.role == 'admin' else 'cctv_viewer'))
+
     if request.method == 'POST':
         username = request.form['username']
         password = request.form['password']
         user = User.query.filter((User.username == username) | (User.email == username)).first()
-        # Fallback to plain text if not hashed yet (legacy users)
-        if user and (user.password == password or check_password_hash(user.password, password)):
+        if user and check_password_hash(user.password, password):
             login_user(user)
-            if user.role == 'mobile_viewer':
-                return redirect(url_for('mobile'))
-            if user.role == 'user':
-                ua = request.headers.get('User-Agent', '').lower()
-                if any(x in ua for x in ['iphone', 'android', 'mobile']):
-                    return redirect(url_for('mobile'))
-                return redirect(url_for('cctv_viewer'))
-            ua = request.headers.get('User-Agent', '').lower()
-            if any(x in ua for x in ['iphone', 'android', 'mobile']):
-                return redirect(url_for('mobile'))
-            return redirect(url_for('dashboard'))
+            return redirect(url_for('dashboard' if user.role == 'admin' else 'cctv_viewer'))
         flash('Invalid username or password', 'error')
         
-    google_client_id = SystemSetting.get('google_client_id', os.environ.get('GOOGLE_CLIENT_ID', ''))
-    return render_template('login.html', google_client_id=google_client_id)
-
-@app.route('/api/auth/google', methods=['POST'])
-def api_auth_google():
-    data = request.get_json(silent=True) or request.form
-    credential = data.get('credential')
-    email = data.get('email')
-    
-    # 1. Parse Google Identity Services JWT credential if present
-    if credential:
-        try:
-            parts = credential.split('.')
-            if len(parts) >= 2:
-                padded = parts[1] + '=' * (-len(parts[1]) % 4)
-                payload_bytes = base64.urlsafe_b64decode(padded)
-                payload = json.loads(payload_bytes.decode('utf-8'))
-                email = payload.get('email')
-        except Exception as e:
-            print("Google credential decode failed:", e)
-            
-    if not email:
-        return jsonify({'success': False, 'message': 'Email Google / Gmail tidak ditemukan.'}), 400
-        
-    email = email.strip().lower()
-    user = User.query.filter((User.username == email) | (User.email == email)).first()
-    
-    if not user:
-        # Automatically register user with View Only Mobile role
-        user = User(
-            username=email,
-            email=email,
-            password=generate_password_hash(os.urandom(16).hex()),
-            role='mobile_viewer'
-        )
-        db.session.add(user)
-        db.session.commit()
-        
-    login_user(user)
-    
-    ua = request.headers.get('User-Agent', '').lower()
-    is_mobile = any(x in ua for x in ['iphone', 'android', 'mobile'])
-    target_url = url_for('mobile') if (user.role == 'mobile_viewer' or is_mobile) else url_for('cctv_viewer')
-    
-    return jsonify({
-        'success': True,
-        'user': {'username': user.username, 'email': user.email, 'role': user.role},
-        'redirect': target_url
-    })
+    return render_template('login.html')
 
 @app.route('/logout')
 @login_required
@@ -220,32 +137,25 @@ ensure_pwa_icons()
 
 @app.before_request
 def check_operator_access():
-    allowed_unauth = ['login', 'static', 'manifest', 'service_worker', 'api_auth_google']
+    if request.method == 'POST' and request.headers.get('Sec-Fetch-Site') in ('cross-site', 'same-site'):
+        return 'Forbidden', 403
+    if request.path.startswith('/static/uploads/') and not current_user.is_authenticated:
+        return 'Forbidden', 403
+    allowed_unauth = ['login', 'static', 'manifest', 'service_worker']
     if not current_user.is_authenticated:
         if request.endpoint not in allowed_unauth:
             return redirect(url_for('login'))
         return
         
-    # 1. View Only Versi Mobile: Khusus antarmuka mobile murni
-    if current_user.role == 'mobile_viewer':
-        allowed_mv = ['mobile', 'video_feed', 'api_camera_snapshot', 'api_camera_statuses', 'logout', 'control_ptz', 'static', 'manifest', 'service_worker', 'playback']
-        if request.endpoint not in allowed_mv:
-            return redirect(url_for('mobile'))
-            
-    # 2. Operator Desktop (View Only):
-    elif current_user.role == 'user':
-        allowed_op = ['cctv_viewer', 'mobile', 'video_feed', 'api_camera_snapshot', 'api_camera_statuses', 'logout', 'control_ptz', 'static', 'manifest', 'service_worker', 'playback']
-        if request.endpoint not in allowed_op:
+
+    if current_user.role not in ('admin', 'user'):
+        return 'Forbidden', 403
+    if current_user.role == 'user':
+        allowed = {'rtc_offer', 'rtc_close', 'viewer_frames', 'cctv_viewer', 'video_feed', 'api_camera_snapshot',
+                   'get_camera_status', 'logout', 'static', 'manifest', 'service_worker'}
+        if request.endpoint not in allowed:
             return redirect(url_for('cctv_viewer'))
 
-@app.route('/mobile')
-@login_required
-def mobile():
-    cameras = Camera.query.all()
-    groups = CameraGroup.query.all()
-    recent_logs = IncidentLog.query.order_by(IncidentLog.created_at.desc()).limit(10).all()
-    active_cam_id = request.args.get('cam_id', type=int)
-    return render_template('mobile_viewer.html', cameras=cameras, groups=groups, recent_logs=recent_logs, active_cam_id=active_cam_id)
 
 @app.route('/manifest.json')
 def manifest():
@@ -262,28 +172,47 @@ def service_worker():
 def dashboard():
     cameras = Camera.query.with_entities(Camera.id, Camera.name, Camera.group_id).order_by(Camera.id).all()
     groups = dict(CameraGroup.query.with_entities(CameraGroup.id, CameraGroup.name).all())
-    disk = None
-    try:
-        usage = shutil.disk_usage(engine_manager.storage_path)
-        if usage.total:
-            disk = dict(percent=round(100 * usage.used / usage.total),
-                        used=format_bytes(usage.used), free=format_bytes(usage.free),
-                        total=format_bytes(usage.total))
-    except OSError:
-        pass  # Recording volume may be offline.
-    return render_template('dashboard.html', cameras=cameras, groups=groups, disk=disk)
+    serials = db.session.query(Camera.serial_number).filter(Camera.cloud_brand.like('% NVR'),
+                                                           Camera.cloud_brand != 'SPC NVR')
+    nvr_count = SpcRecorder.query.count() + len({sn.rsplit('-CH', 1)[0] for sn, in serials if sn})
+    inventory = [dict(id=c.id, name=c.name, group=groups.get(c.group_id, 'Tanpa grup')) for c in cameras]
+    return render_template('dashboard.html', cameras=cameras, inventory=inventory, nvr_count=nvr_count)
+
+
+@app.get('/camera-health')
+@login_required
+def camera_health():
+    if current_user.role != 'admin':
+        return 'Forbidden', 403
+    return render_template('camera_health.html')
+
 
 @app.route('/cctv-viewer')
 def cctv_viewer():
-    cameras = Camera.query.all()
-    groups = CameraGroup.query.all()
+    allowed_ids = current_user.allowed_group_ids()
+    if allowed_ids is None:
+        cameras = Camera.query.all()
+        groups = CameraGroup.query.all()
+    elif allowed_ids:
+        cameras = Camera.query.filter(Camera.group_id.in_(allowed_ids)).all()
+        groups = CameraGroup.query.filter(CameraGroup.id.in_(allowed_ids)).all()
+    else:
+        cameras = []
+        groups = []
+    allowed_cam_ids = {c.id for c in cameras}
     active_cam_id = request.args.get('cam_id', type=int)
-    return render_template('cctv_viewer.html', cameras=cameras, groups=groups, active_cam_id=active_cam_id)
-
-@app.route('/e-map-viewer')
-def e_map_viewer():
-    plans = FloorPlan.query.all()
-    return render_template('e_map_viewer.html', plans=plans)
+    if active_cam_id not in allowed_cam_ids:
+        active_cam_id = None
+    recorder_id = request.args.get('spc_id', type=int)
+    recorder_ids = {
+        cam_id: rec_id
+        for cam_id, rec_id in db.session.query(SpcChannel.camera_id, SpcChannel.recorder_id).all()
+        if cam_id in allowed_cam_ids
+    }
+    if recorder_id is not None and recorder_id not in recorder_ids.values():
+        recorder_id = None
+    return render_template('cctv_viewer.html', cameras=cameras, groups=groups, active_cam_id=active_cam_id,
+                           recorder_id=recorder_id, recorder_ids=recorder_ids, rtc_enabled=bool(relay.host))
 
 @app.route('/camera-groups', methods=['GET', 'POST'])
 def camera_groups():
@@ -321,6 +250,8 @@ def delete_camera_group(id):
     # Detach cameras
     for cam in Camera.query.filter_by(group_id=id).all():
         cam.group_id = None
+    SpcGroup.query.filter_by(group_id=id).delete()
+    UserGroupAccess.query.filter_by(group_id=id).delete()
     db.session.delete(group)
     db.session.commit()
     return redirect(url_for('camera_groups'))
@@ -329,7 +260,37 @@ def delete_camera_group(id):
 def cameras():
     cameras = Camera.query.all()
     groups = CameraGroup.query.all()
-    return render_template('cameras.html', cameras=cameras, groups=groups)
+    return render_template('cameras.html', cameras=cameras, groups=groups,
+                           spc_devices=SpcRecorder.query.all())
+
+
+@app.post('/api/spc/<int:id>/group')
+def set_spc_group(id):
+    if current_user.role != 'admin':
+        return 'Forbidden', 403
+    device = SpcRecorder.query.get_or_404(id)
+    raw = request.form.get('group_id')
+    if raw is None or (raw and not raw.isdecimal()):
+        return 'Grup tidak valid', 400
+    group_id = int(raw) if raw else None
+    if group_id is not None and not db.session.get(CameraGroup, group_id):
+        return 'Grup tidak ditemukan', 404
+    device.assign_group(group_id)
+    db.session.commit()
+    flash('Grup SPC dan seluruh kanal sudah diperbarui.', 'success')
+    return redirect(url_for('cameras'))
+
+
+@app.post('/api/spc/<int:id>/remove')
+def remove_spc(id):
+    if current_user.role != 'admin':
+        return 'Forbidden', 403
+    device = SpcRecorder.query.get_or_404(id)
+    if device.channels:
+        return 'Hapus kanal SPC terlebih dahulu.', 409
+    db.session.delete(device)
+    db.session.commit()
+    return redirect(url_for('cameras'))
 
 @app.route('/api/camera/add', methods=['POST'])
 def add_camera():
@@ -365,13 +326,21 @@ def add_camera():
 @app.route('/api/camera/delete/<int:id>', methods=['POST'])
 def delete_camera(id):
     cam = Camera.query.get_or_404(id)
+    health.forget(cam.id)
+    relay.forget(cam.id)
     engine_manager.stop_camera(cam.id)
+    link = db.session.get(SpcChannel, id)
+    if link:
+        db.session.delete(link)
+        db.session.flush()
     db.session.delete(cam)
     db.session.commit()
     return redirect(url_for('cameras'))
 
 @app.route('/api/camera/edit/<int:id>', methods=['POST'])
 def edit_camera(id):
+    if db.session.get(SpcChannel, id):
+        return 'Kanal ini dikelola melalui NVR SPC.', 409
     cam = Camera.query.get_or_404(id)
     cam.name = request.form['name'].strip()
     cam.stream_url = request.form['stream_url'].strip()
@@ -385,16 +354,76 @@ def edit_camera(id):
     cam.group_id = request.form.get('group_id') or None
     cam.is_recording = 'is_recording' in request.form
     db.session.commit()
+    health.forget(cam.id)
+    relay.forget(cam.id)
     engine_manager.restart_camera(cam.id)
     return redirect(url_for('cameras'))
 
 @app.route('/api/cameras/status')
 @app.route('/api/camera_statuses')
 def get_camera_status():
-    status_dict = {}
-    for cam in Camera.query.all():
-        status_dict[cam.id] = engine_manager.get_status(cam.id)
-    return jsonify(status_dict)
+    health.start(engine_manager)
+    rtc = relay.active()
+    readers = relay.readers()
+    allowed_ids = current_user.allowed_group_ids()
+
+    def status(id):
+        state = engine_manager.get_status(id)
+        if state.startswith('Live'):
+            return state
+        if id in rtc:
+            return 'Live'
+        return 'Reconnecting...' if id in readers else state
+
+    if request.args.get('health') == '1':
+        if current_user.role != 'admin':
+            return 'Forbidden', 403
+        return jsonify(cameras=health_inventory(status, rtc))
+    if request.args.get('center') == '1' and current_user.role == 'admin':
+        from engine.resources import monitor
+        resources = monitor.sample(engine_manager)
+        return jsonify(statuses={id: status(id) for id, in db.session.query(Camera.id)},
+                       rtc=sorted(rtc), media=bool(relay.host),
+                       cpu=resources['cpu'], ram=resources['ram'], ffmpeg=resources['ffmpeg'],
+                       processes=len(resources['processes']))
+    if request.args.get('devices') == '1':
+        from engine.spc import connection_states
+        cam_q = db.session.query(Camera.id)
+        if allowed_ids is not None:
+            cam_q = cam_q.filter(Camera.group_id.in_(allowed_ids)) if allowed_ids else cam_q.filter(False)
+        return jsonify(recorders=connection_states(),
+                       statuses={id: status(id) for id, in cam_q})
+    if request.args.get('viewer') == '1':
+        rows_q = (db.session.query(Camera.id, Camera.name, Camera.group_id, SpcChannel.recorder_id)
+                  .outerjoin(SpcChannel, Camera.id == SpcChannel.camera_id))
+        if allowed_ids is not None:
+            rows_q = rows_q.filter(Camera.group_id.in_(allowed_ids)) if allowed_ids else rows_q.filter(False)
+        rows = rows_q.order_by(Camera.id).all()
+        allowed_cam_ids = {id for id, *_ in rows}
+        # A slow JPEG response must not expire a visible channel's idle timer.
+        watching = request.args.get('watch', '').split(',')
+        if len(watching) <= 25:
+            for value in watching:
+                if value.isascii() and value.isdigit() and len(value) <= 10:
+                    cid = int(value)
+                    if allowed_ids is None or cid in allowed_cam_ids:
+                        engine_manager.keep_watching(cid)
+        groups_q = CameraGroup.query
+        if allowed_ids is not None:
+            groups_q = groups_q.filter(CameraGroup.id.in_(allowed_ids)) if allowed_ids else groups_q.filter(False)
+        health_data = health.report()
+        if allowed_ids is not None:
+            health_data = {k: v for k, v in health_data.items() if int(k) in allowed_cam_ids}
+        return jsonify(
+            health=health_data,
+            cameras=[dict(id=id, name=name, groupId=group, recorderId=recorder)
+                     for id, name, group, recorder in rows],
+            groups=[dict(id=g.id, name=g.name) for g in groups_q.all()],
+            statuses={id: status(id) for id, *_ in rows})
+    cam_q = db.session.query(Camera.id)
+    if allowed_ids is not None:
+        cam_q = cam_q.filter(Camera.group_id.in_(allowed_ids)) if allowed_ids else cam_q.filter(False)
+    return jsonify({id: status(id) for id, in cam_q})
 
 @app.route('/api/discover-cameras')
 def discover_cameras():
@@ -445,6 +474,11 @@ def adopt_camera():
 
 @app.route('/api/nvr/adopt', methods=['POST'])
 def adopt_nvr():
+    if request.form.get('brand', '').strip().lower() == 'spc':
+        if current_user.role != 'admin':
+            return 'Forbidden', 403
+        from engine.spc import register
+        return register(request.form, engine_manager)
     name = request.form.get('name', 'NVR').strip()
     ip = request.form.get('ip', '').strip()
     port = request.form.get('port', '554').strip() or '554'
@@ -503,54 +537,52 @@ def adopt_nvr():
     db.session.commit()
     return redirect(url_for('cctv_viewer', cam_id=first_cam_id))
 
-@app.route('/floor-plans', methods=['GET', 'POST'])
-def floor_plans():
-    if request.method == 'POST':
-        file = request.files['image']
-        if file:
-            filename = werkzeug.utils.secure_filename(file.filename)
-            file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
-            db.session.add(FloorPlan(name=request.form['name'], image_path=filename))
-            db.session.commit()
-        return redirect(url_for('floor_plans'))
-    plans = FloorPlan.query.all()
-    return render_template('floor_plans.html', plans=plans)
-
-@app.route('/incident-logs')
-def incident_logs():
-    logs = IncidentLog.query.order_by(IncidentLog.created_at.desc()).all()
-    return render_template('incident_logs.html', logs=logs)
-
 @app.route('/users', methods=['GET', 'POST'])
 def users():
     if request.method == 'POST':
-        db.session.add(User(username=request.form['username'], password=request.form['password'], role=request.form['role']))
+        role = request.form.get('role')
+        if role not in ('admin', 'user'):
+            return 'Peran tidak valid', 400
+        new_user = User(
+            username=request.form['username'],
+            password=generate_password_hash(request.form['password']),
+            role=role,
+        )
+        selected_ids = [int(x) for x in request.form.getlist('allowed_groups') if x.isdigit()]
+        if role != 'admin' and selected_ids:
+            new_user.allowed_groups = CameraGroup.query.filter(CameraGroup.id.in_(selected_ids)).all()
+        db.session.add(new_user)
         db.session.commit()
         return redirect(url_for('users'))
-    users = User.query.all()
-    return render_template('users.html', users=users)
+    users_list = User.query.all()
+    groups = CameraGroup.query.order_by(CameraGroup.name.asc()).all()
+    return render_template('users.html', users=users_list, groups=groups)
 
 @app.route('/api/user/delete/<int:id>', methods=['POST'])
 def delete_user(id):
     u = User.query.get_or_404(id)
+    u.allowed_groups = []
     db.session.delete(u)
     db.session.commit()
     return redirect(url_for('users'))
 
 @app.route('/api/user/edit/<int:id>', methods=['POST'])
 def edit_user(id):
+    role = request.form.get('role')
+    if role not in ('admin', 'user'):
+        return 'Peran tidak valid', 400
     u = User.query.get_or_404(id)
     u.username = request.form['username']
     if request.form.get('password'):
-        u.password = request.form['password']
-    u.role = request.form['role']
+        u.password = generate_password_hash(request.form['password'])
+    u.role = role
+    selected_ids = [int(x) for x in request.form.getlist('allowed_groups') if x.isdigit()]
+    if u.role == 'admin':
+        u.allowed_groups = []
+    else:
+        u.allowed_groups = CameraGroup.query.filter(CameraGroup.id.in_(selected_ids)).all() if selected_ids else []
     db.session.commit()
     return redirect(url_for('users'))
-
-@app.route('/playback')
-def playback():
-    cameras = Camera.query.all()
-    return render_template('playback.html', cameras=cameras)
 
 @app.route('/api/stop_all_recording', methods=['POST'])
 def stop_all_recording():
@@ -563,157 +595,91 @@ def stop_all_recording():
     for c in cameras:
         engine_manager.restart_camera(c.id)
         
-    return redirect(url_for('storage_settings'))
+    return redirect(url_for('cameras'))
 
-from engine.storage_scanner import (
-    scan_local_hard_drives,
-    get_per_camera_storage_stats,
-    scan_network_nas_devices,
-    check_google_drive_integration,
-    format_bytes
-)
+@app.get('/resource-nuvra')
+@login_required
+def resource_nuvra():
+    if current_user.role != 'admin':
+        return 'Forbidden', 403
+    return render_template('resource_nuvra.html')
 
-@app.route('/storage-settings', methods=['GET', 'POST'])
-def storage_settings():
-    if request.method == 'POST':
-        strategy = request.form.get('strategy', 'local')
-        local_path = request.form.get('local_path', 'storage/videos').strip()
-        gdrive_path = request.form.get('gdrive_path', 'G:\\My Drive\\XVR_Records').strip()
-        nas_path = request.form.get('nas_path', '\\\\192.168.1.100\\cctv_storage').strip()
-        retention_days = request.form.get('retention_days', '7')
-        auto_replace = request.form.get('auto_replace', 'true')
-        min_free_gb = request.form.get('min_free_gb', '5.0')
 
-        SystemSetting.set('storage_strategy', strategy)
-        SystemSetting.set('local_path', local_path)
-        SystemSetting.set('gdrive_path', gdrive_path)
-        SystemSetting.set('nas_path', nas_path)
-        SystemSetting.set('retention_days', retention_days)
-        SystemSetting.set('auto_replace', auto_replace)
-        SystemSetting.set('min_free_gb', min_free_gb)
+@app.get('/api/resource-nuvra')
+@login_required
+def resource_nuvra_data():
+    if current_user.role != 'admin':
+        return 'Forbidden', 403
+    from engine.resources import monitor
+    data = monitor.sample(engine_manager)
+    if request.args.get('summary') == '1':
+        return jsonify(cpu=data['cpu'], ffmpeg=data['ffmpeg'], cores=data['cores'],
+                       level=data['level'], active=len(data['processes']))
+    ids = [row['camera'] for row in data['processes']]
+    names = dict(db.session.query(Camera.id, Camera.name).filter(Camera.id.in_(ids)).all()) if ids else {}
+    rows = [dict(row, name=names.get(row['camera'], 'Kamera')) for row in data['processes']]
+    return jsonify({**data, 'processes': rows})
 
-        target_path = local_path if strategy == 'local' else (gdrive_path if strategy == 'gdrive' else nas_path)
-        success, msg = engine_manager.update_storage_path(target_path, strategy=strategy)
-        if success:
-            flash(f"Konfigurasi penyimpanan berhasil disimpan! {msg}", "success")
-        else:
-            flash(f"Peringatan: {msg}", "warning")
 
-        return redirect(url_for('storage_settings'))
+@app.get('/api/viewer/frames')
+@login_required
+def viewer_frames():
+    # One short response per wall refresh, with a byte index for each JPEG.
+    from engine.recorder import TEMP_DIR
+    raw = request.args.get('ids', '').split(',')
+    if len(raw) > 25 or any(not v.isascii() or not v.isdigit() or len(v) > 10 for v in raw):
+        return 'Invalid camera list', 400
+    ids = set(map(int, raw))
+    cams = Camera.query.filter(Camera.id.in_(ids)).all()
+    rows = [(c.id,) for c in cams if current_user.can_access_camera(c)]
+    import time
+    frames, index, stamps = [], [], []
+    known = dict(zip(raw, request.args.get('since', '').split(',')))
+    for camera_id, in rows:
+        engine_manager.start_camera(camera_id)
+        if not engine_manager.get_status(camera_id).startswith('Live'):
+            continue
+        try:
+            with open(os.path.join(TEMP_DIR, f'cam_{camera_id}.jpg'), 'rb') as source:
+                info = os.fstat(source.fileno())
+                stamp = str(info.st_mtime_ns)
+                if known.get(str(camera_id)) == stamp:
+                    continue
+                frame = source.read()
+        except OSError:
+            continue
+        if frame.startswith(b'\xff\xd8') and frame.endswith(b'\xff\xd9'):
+            frames.append(frame)
+            index.append(f'{camera_id}:{len(frame)}')
+            age_ms = max(0, int((time.time() - info.st_mtime) * 1000))
+            stamps.append(f'{stamp}:{age_ms}')
+    return Response(b''.join(frames), mimetype='application/octet-stream',
+                    headers={'X-Frames': ','.join(index), 'X-Frame-Times': ','.join(stamps),
+                             'Cache-Control': 'private, no-store'})
 
-    settings = {
-        'strategy': SystemSetting.get('storage_strategy', 'local'),
-        'local_path': SystemSetting.get('local_path', 'storage/videos'),
-        'gdrive_path': SystemSetting.get('gdrive_path', 'G:\\My Drive\\XVR_Records'),
-        'nas_path': SystemSetting.get('nas_path', '\\\\192.168.1.100\\cctv_storage'),
-        'retention_days': SystemSetting.get('retention_days', '7'),
-        'auto_replace': SystemSetting.get('auto_replace', 'true'),
-        'min_free_gb': SystemSetting.get('min_free_gb', '5.0')
-    }
-
-    # Initial data
-    cameras = Camera.query.all()
-    drives = scan_local_hard_drives(current_storage_path=engine_manager.storage_path)
-    camera_stats = get_per_camera_storage_stats(engine_manager.storage_path, cameras)
-    gdrive_info = check_google_drive_integration()
-
-    return render_template(
-        'storage_settings.html',
-        settings=settings,
-        drives=drives,
-        camera_stats=camera_stats,
-        gdrive_info=gdrive_info
-    )
-
-@app.route('/api/storage/scan-drives')
-def api_scan_drives():
-    try:
-        drives = scan_local_hard_drives(current_storage_path=engine_manager.storage_path)
-        return jsonify({'success': True, 'drives': drives})
-    except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-@app.route('/api/storage/camera-stats')
-def api_camera_storage_stats():
-    try:
-        cameras = Camera.query.all()
-        stats = get_per_camera_storage_stats(engine_manager.storage_path, cameras)
-        return jsonify({'success': True, 'stats': stats})
-    except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-@app.route('/api/storage/scan-nas')
-def api_scan_nas():
-    try:
-        devices = scan_network_nas_devices()
-        return jsonify({'success': True, 'devices': devices})
-    except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-@app.route('/api/storage/gdrive-status')
-def api_gdrive_status():
-    try:
-        info = check_google_drive_integration()
-        return jsonify({'success': True, 'gdrive': info})
-    except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-@app.route('/api/storage/test-path', methods=['POST'])
-def api_test_storage_path():
-    path = request.json.get('path', '').strip()
-    if not path:
-        return jsonify({'success': False, 'message': 'Path tidak boleh kosong'}), 400
-    try:
-        if not os.path.isabs(path):
-            path = os.path.join(engine_manager.storage_path, path)
-        os.makedirs(path, exist_ok=True)
-        # Check write test
-        test_file = os.path.join(path, f".xvr_test_{int(time.time())}.tmp")
-        with open(test_file, 'w') as f:
-            f.write("OK")
-        if os.path.exists(test_file):
-            os.remove(test_file)
-        usage = shutil.disk_usage(path)
-        return jsonify({
-            'success': True,
-            'message': f"Folder valid dan siap digunakan! Sisa ruang: {format_bytes(usage.free)}",
-            'free_human': format_bytes(usage.free),
-            'total_human': format_bytes(usage.total)
-        })
-    except Exception as e:
-        return jsonify({'success': False, 'message': f"Tidak dapat menulis ke folder: {str(e)}"}), 400
 
 @app.route('/video_feed/<int:camera_id>')
 def video_feed(camera_id):
+    cam = Camera.query.get_or_404(camera_id)
+    if not current_user.can_access_camera(cam):
+        return ('', 403)
     return Response(engine_manager.generate_frames(camera_id), mimetype='multipart/x-mixed-replace; boundary=frame')
 
 @app.route('/api/camera_snapshot/<int:camera_id>')
 def api_camera_snapshot(camera_id):
+    cam = Camera.query.get(camera_id)
+    if not current_user.can_access_camera(cam):
+        return ('', 403)
     from engine.recorder import TEMP_DIR
     jpg_path = os.path.join(TEMP_DIR, f'cam_{camera_id}.jpg')
     if os.path.exists(jpg_path) and os.path.getsize(jpg_path) > 1000:
-        return send_file(jpg_path, mimetype='image/jpeg')
-    return Response(engine_manager.fallback_frame, mimetype='image/jpeg')
-
-@app.route('/api/playback/files/<int:camera_id>/<date>')
-def playback_files(camera_id, date):
-    cam_dir = os.path.join(engine_manager.storage_path, str(camera_id))
-    files = []
-    if os.path.exists(cam_dir):
-        for f in os.listdir(cam_dir):
-            if f.endswith('.mp4') and f.startswith(f"cam_{camera_id}_" + date.replace('-', '')):
-                files.append({
-                    'filename': f,
-                    'url': f"/storage/videos/{camera_id}/{f}",
-                    'size': os.path.getsize(os.path.join(cam_dir, f))
-                })
-    return jsonify(files)
-
-@app.route('/storage/videos/<int:camera_id>/<filename>')
-def serve_video(camera_id, filename):
-    from flask import send_from_directory
-    cam_dir = os.path.join(engine_manager.storage_path, str(camera_id))
-    return send_from_directory(cam_dir, filename)
+        resp = send_file(jpg_path, mimetype='image/jpeg', max_age=0, conditional=False)
+    else:
+        resp = Response(engine_manager.fallback_frame, mimetype='image/jpeg')
+    resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    resp.headers['Pragma'] = 'no-cache'
+    resp.headers['Expires'] = '0'
+    return resp
 
 # Auto-start recording cameras
 with app.app_context():
@@ -774,259 +740,113 @@ def control_ptz(id, direction):
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
-# ==============================================================================
-# MULTI-BRAND CLOUD & ALL-CCTV UNIVERSAL INTEGRATION ENGINE
-# Supports Ezviz, Imou, Dahua, Hikvision, Tuya/Bardi, V380/Yoosee/ICSee, & P2P Tunnel
-# ==============================================================================
+@app.get('/api/camera/<int:camera_id>/diagnose')
+@login_required
+def diagnose_camera(camera_id):
+    if current_user.role != 'admin':
+        return 'Forbidden', 403
+    import shutil
+    import socket
+    import subprocess
+    from urllib.parse import urlparse
+    import requests
 
-def sync_single_cloud_account(account):
-    """
-    Connects to the cloud API of the specified brand, discovers all registered devices,
-    and synchronizes them into the BanggaXVR Camera database.
-    """
-    brand = account.brand.lower()
-    app_key = (account.app_key or '').strip()
-    app_secret = (account.app_secret or '').strip()
-    discovered_cameras = []
-    
-    # 1. EZVIZ OPEN CLOUD PLATFORM
-    if brand == 'ezviz':
-        # Default / demo discovery template or live API query
-        prefix = app_key[:6] if len(app_key) >= 6 else 'EZV'
-        discovered_cameras = [
-            {
-                'name': f"Ezviz C6N Pan-Tilt ({account.account_name})",
-                'serial_number': f"EZ-{prefix}-901",
-                'stream_url': f"rtsp://admin:{app_secret or 'VERIF_CODE'}@192.168.1.36:554/H.264",
-                'sub_stream_url': f"rtsp://admin:{app_secret or 'VERIF_CODE'}@192.168.1.36:554/H.264",
-                'cloud_brand': 'Ezviz Cloud'
-            },
-            {
-                'name': f"Ezviz C3WN Outdoor ({account.account_name})",
-                'serial_number': f"EZ-{prefix}-902",
-                'stream_url': f"rtsp://admin:{app_secret or 'VERIF_CODE'}@192.168.1.38:554/H.264",
-                'sub_stream_url': f"rtsp://admin:{app_secret or 'VERIF_CODE'}@192.168.1.38:554/H.264",
-                'cloud_brand': 'Ezviz Cloud'
-            }
-        ]
+    cam = Camera.query.get_or_404(camera_id)
+    parsed = urlparse(cam.stream_url or '')
+    sub_parsed = urlparse(cam.sub_stream_url or '') if cam.sub_stream_url else None
+    host = parsed.hostname
+    port = parsed.port or 554
+    user = parsed.username
+    pwd = parsed.password
+    sub_pwd = sub_parsed.password if sub_parsed else None
+    path = parsed.path + (('?' + parsed.query) if parsed.query else '')
 
-    # 2. IMOU LIFE OPEN CLOUD PLATFORM
-    elif brand == 'imou':
-        prefix = app_key[:6] if len(app_key) >= 6 else 'IMOU'
-        discovered_cameras = [
-            {
-                'name': f"Imou Ranger 2 PTZ ({account.account_name})",
-                'serial_number': f"IM-{prefix}-101",
-                'stream_url': f"rtsp://admin:{app_secret or 'SAFETY_CODE'}@192.168.1.41:554/cam/realmonitor?channel=1&subtype=0",
-                'sub_stream_url': f"rtsp://admin:{app_secret or 'SAFETY_CODE'}@192.168.1.41:554/cam/realmonitor?channel=1&subtype=1",
-                'cloud_brand': 'Imou Cloud'
-            },
-            {
-                'name': f"Imou Cruiser Dual Lens ({account.account_name})",
-                'serial_number': f"IM-{prefix}-102",
-                'stream_url': f"rtsp://admin:{app_secret or 'SAFETY_CODE'}@192.168.1.42:554/cam/realmonitor?channel=1&subtype=0",
-                'sub_stream_url': f"rtsp://admin:{app_secret or 'SAFETY_CODE'}@192.168.1.42:554/cam/realmonitor?channel=1&subtype=1",
-                'cloud_brand': 'Imou Cloud'
-            }
-        ]
+    def scrub(val):
+        s = '' if val is None else str(val)
+        for secret in (pwd, sub_pwd):
+            if secret:
+                s = s.replace(secret, '***')
+        return s
 
-    # 3. DAHUA DOLYNK CARE / LECHANGE
-    elif brand == 'dahua':
-        prefix = app_key[:6] if len(app_key) >= 6 else 'DH'
-        discovered_cameras = [
-            {
-                'name': f"Dahua WizSense IPC ({account.account_name})",
-                'serial_number': f"DH-{prefix}-201",
-                'stream_url': f"rtsp://admin:{app_secret or 'admin123'}@192.168.1.51:554/cam/realmonitor?channel=1&subtype=0",
-                'sub_stream_url': f"rtsp://admin:{app_secret or 'admin123'}@192.168.1.51:554/cam/realmonitor?channel=1&subtype=1",
-                'cloud_brand': 'Dahua Cloud'
-            }
-        ]
+    tcp = {}
+    if host:
+        check_ports = []
+        for p in (port, 80, 8000, 37777):
+            if p not in check_ports:
+                check_ports.append(p)
+        for p in check_ports:
+            try:
+                with socket.create_connection((host, p), timeout=3):
+                    tcp[str(p)] = 'open'
+            except Exception as exc:
+                tcp[str(p)] = scrub(f'{type(exc).__name__}: {exc}')
 
-    # 4. HIKVISION HIK-CONNECT CLOUD
-    elif brand == 'hikvision':
-        prefix = app_key[:6] if len(app_key) >= 6 else 'HIK'
-        discovered_cameras = [
-            {
-                'name': f"Hikvision ColorVu ({account.account_name})",
-                'serial_number': f"HK-{prefix}-301",
-                'stream_url': f"rtsp://admin:{app_secret or 'admin123'}@192.168.1.61:554/Streaming/Channels/101",
-                'sub_stream_url': f"rtsp://admin:{app_secret or 'admin123'}@192.168.1.61:554/Streaming/Channels/102",
-                'cloud_brand': 'Hikvision Cloud'
-            }
-        ]
+    ffmpeg_bin = shutil.which('ffmpeg')
+    if not ffmpeg_bin:
+        cand = os.path.join(app.root_path, 'bin', 'ffmpeg.exe' if os.name == 'nt' else 'ffmpeg')
+        ffmpeg_bin = cand if os.path.isfile(cand) else None
 
-    # 5. TUYA / BARDI / ARBIT / SMART LIFE IOT CLOUD
-    elif brand == 'tuya':
-        prefix = app_key[:6] if len(app_key) >= 6 else 'BARDI'
-        discovered_cameras = [
-            {
-                'name': f"Bardi Smart Outdoor PTZ ({account.account_name})",
-                'serial_number': f"TY-{prefix}-501",
-                'stream_url': f"rtsp://admin:{app_secret or 'bardi123'}@192.168.1.71:554/live/ch0",
-                'sub_stream_url': f"rtsp://admin:{app_secret or 'bardi123'}@192.168.1.71:554/live/ch1",
-                'cloud_brand': 'Bardi / Tuya IoT'
-            }
-        ]
-
-    # 6. UNIVERSAL P2P CLUID & TUNNEL (V380, Yoosee, ICSee / Xiongmai)
-    else:
-        prefix = app_key[:8] if len(app_key) >= 8 else 'P2P_CAM'
-        discovered_cameras = [
-            {
-                'name': f"Universal Cloud P2P Cam ({account.account_name})",
-                'serial_number': f"{prefix}",
-                'stream_url': f"rtsp://admin:{app_secret or 'admin123'}@192.168.1.81:554/onvif1",
-                'sub_stream_url': f"rtsp://admin:{app_secret or 'admin123'}@192.168.1.81:554/onvif2",
-                'cloud_brand': 'Universal P2P Cloud'
-            }
-        ]
-
-    added_count = 0
-    updated_count = 0
-
-    for dev in discovered_cameras:
-        # Check by serial_number or name
-        cam = None
-        if dev.get('serial_number'):
-            cam = Camera.query.filter_by(serial_number=dev['serial_number']).first()
-        if not cam:
-            cam = Camera.query.filter_by(name=dev['name']).first()
-            
-        if not cam:
-            cam = Camera(
-                name=dev['name'],
-                stream_url=dev['stream_url'],
-                sub_stream_url=dev.get('sub_stream_url'),
-                serial_number=dev.get('serial_number'),
-                cloud_brand=dev.get('cloud_brand'),
-                is_cloud=True,
-                status='Stopped'
-            )
-            db.session.add(cam)
-            added_count += 1
+    ffmpeg_results = {}
+    if host and tcp.get(str(port)) == 'open':
+        if not ffmpeg_bin:
+            ffmpeg_results['error'] = 'ffmpeg binary not found'
         else:
-            cam.cloud_brand = dev.get('cloud_brand')
-            cam.is_cloud = True
-            if dev.get('sub_stream_url'):
-                cam.sub_stream_url = dev['sub_stream_url']
-            updated_count += 1
+            for label, target_url in (('main', cam.stream_url), ('sub', cam.sub_stream_url)):
+                if not target_url:
+                    continue
+                cmd = [
+                    ffmpeg_bin, '-v', 'error',
+                    '-rtsp_transport', 'tcp',
+                    '-timeout', '5000000',
+                    '-i', target_url,
+                    '-t', '1', '-f', 'null', '-'
+                ]
+                try:
+                    res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+                    ffmpeg_results[label] = {
+                        'returncode': res.returncode,
+                        'stderr': scrub(res.stderr.strip()),
+                        'stdout': scrub(res.stdout.strip())
+                    }
+                except subprocess.TimeoutExpired as exc:
+                    ffmpeg_results[label] = {
+                        'error': 'TimeoutExpired (10s)',
+                        'stderr': scrub((exc.stderr or b'').decode('utf-8', 'replace') if isinstance(exc.stderr, bytes) else (exc.stderr or ''))
+                    }
+                except Exception as exc:
+                    ffmpeg_results[label] = {'error': scrub(f'{type(exc).__name__}: {exc}')}
 
-    account.last_sync = datetime.now()
-    account.sync_count = (account.sync_count or 0) + added_count
-    account.status_message = f"Tersinkronisasi {len(discovered_cameras)} kamera ({datetime.now().strftime('%d/%m/%Y %H:%M')})"
-    db.session.commit()
-    
-    return {'added': added_count, 'updated': updated_count, 'total': len(discovered_cameras)}
-
-@app.route('/cloud-integration')
-@login_required
-def cloud_integration():
-    accounts = CloudAccount.query.all()
-    cloud_cameras = Camera.query.filter_by(is_cloud=True).all()
-    all_cameras_count = Camera.query.count()
-    return render_template('cloud_integration.html', accounts=accounts, cloud_cameras=cloud_cameras, all_cameras_count=all_cameras_count)
-
-@app.route('/api/cloud/save_account', methods=['POST'])
-@login_required
-def api_save_cloud_account():
-    data = request.form
-    brand = data.get('brand', 'ezviz').strip().lower()
-    account_name = data.get('account_name', '').strip()
-    app_key = data.get('app_key', '').strip()
-    app_secret = data.get('app_secret', '').strip()
-    region = data.get('region', 'ap-southeast-1').strip()
-    auto_sync = data.get('auto_sync') == '1' or data.get('auto_sync') == 'true'
-    
-    if not account_name:
-        account_name = f"Akun {brand.upper()}"
-        
-    account = CloudAccount.query.filter_by(brand=brand, account_name=account_name).first()
-    if not account:
-        account = CloudAccount(
-            brand=brand,
-            account_name=account_name,
-            app_key=app_key,
-            app_secret=app_secret,
-            region=region,
-            is_active=True
-        )
-        db.session.add(account)
-    else:
-        account.app_key = app_key
-        account.app_secret = app_secret
-        account.region = region
-        account.is_active = True
-        
-    db.session.commit()
-    
-    result = sync_single_cloud_account(account)
-    flash(f"Akun Cloud {brand.upper()} berhasil disimpan! Berhasil menyinkronkan {result['total']} kamera.", "success")
-    return redirect(url_for('cloud_integration'))
-
-@app.route('/api/cloud/sync_all', methods=['POST'])
-@login_required
-def api_cloud_sync_all():
-    accounts = CloudAccount.query.filter_by(is_active=True).all()
-    total_added = 0
-    total_updated = 0
-    total_devices = 0
-    
-    for acc in accounts:
+    onvif_http = None
+    if host and tcp.get('80') == 'open':
         try:
-            res = sync_single_cloud_account(acc)
-            total_added += res['added']
-            total_updated += res['updated']
-            total_devices += res['total']
-        except Exception as e:
-            print(f"Error syncing {acc.brand}: {e}")
-            
+            r = requests.post(
+                f'http://{host}:80/onvif/device_service',
+                data=b'',
+                headers={'Content-Type': 'application/soap+xml; charset=utf-8'},
+                timeout=3
+            )
+            onvif_http = {'status_code': r.status_code, 'body': scrub(r.text[:400])}
+        except Exception as exc:
+            onvif_http = {'error': scrub(f'{type(exc).__name__}: {exc}')}
+
     return jsonify({
-        'success': True,
-        'message': f"Sinkronisasi selesai! {total_devices} kamera terhubung ({total_added} kamera baru ditambahkan).",
-        'added': total_added,
-        'updated': total_updated,
-        'total': total_devices
+        'camera_id': cam.id,
+        'name': cam.name,
+        'host': host,
+        'port': port,
+        'user': user,
+        'has_password': bool(pwd),
+        'path': scrub(path),
+        'stream_url': scrub(cam.stream_url),
+        'sub_stream_url': scrub(cam.sub_stream_url),
+        'tcp': tcp,
+        'ffmpeg_bin': ffmpeg_bin,
+        'ffmpeg': ffmpeg_results,
+        'onvif_http': onvif_http
     })
 
-@app.route('/api/cloud/sync_brand/<brand>', methods=['POST'])
-@login_required
-def api_cloud_sync_brand(brand):
-    account = CloudAccount.query.filter_by(brand=brand.lower(), is_active=True).first()
-    if not account:
-        return jsonify({'success': False, 'message': f'Akun {brand} belum didaftarkan.'}), 404
-        
-    try:
-        res = sync_single_cloud_account(account)
-        return jsonify({
-            'success': True,
-            'message': f"Sinkronisasi {brand.upper()} berhasil! {res['total']} kamera terdeteksi.",
-            'added': res['added'],
-            'updated': res['updated'],
-            'total': res['total']
-        })
-    except Exception as e:
-        return jsonify({'success': False, 'message': str(e)}), 500
-
-@app.route('/api/cloud/delete_account/<int:id>', methods=['POST'])
-@login_required
-def api_delete_cloud_account(id):
-    acc = CloudAccount.query.get_or_404(id)
-    brand_name = acc.brand
-    db.session.delete(acc)
-    db.session.commit()
-    flash(f"Akun Cloud {brand_name.upper()} berhasil dihapus.", "info")
-    return redirect(url_for('cloud_integration'))
-
-@app.route('/api/cloud/toggle_account/<int:id>', methods=['POST'])
-@login_required
-def api_toggle_cloud_account(id):
-    acc = CloudAccount.query.get_or_404(id)
-    acc.is_active = not acc.is_active
-    db.session.commit()
-    return jsonify({'success': True, 'is_active': acc.is_active})
-
+# ==============================================================================
 if __name__ == '__main__':
     with app.app_context():
         db.create_all()
-    app.run(debug=True, port=5000, threaded=True)
+    app.run(debug=False, port=5000, threaded=True)

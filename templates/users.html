@@ -8,13 +8,13 @@
         <div class="relative z-10 max-w-2xl">
             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-laravel-500/10 border border-laravel-500/20 text-laravel-400 text-xs font-bold mb-3">
                 <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
-                <span>Role-Based Access Control</span>
+                <span>Hak Akses</span>
             </div>
             <h2 class="text-2xl md:text-3xl font-extrabold mb-2 tracking-tight text-white flex items-center gap-3">
-                User & Mobile Privilege Management
+                Manajemen Pengguna
             </h2>
             <p class="text-slate-400 text-sm leading-relaxed">
-                Kelola hak akses pengguna sistem BanggaXVR. Tersedia hak akses versi Desktop (Administrator & View Only) serta hak akses murni versi Mobile (Administrator Mobile & View Only Mobile untuk Android & iPhone).
+                Administrator mengelola sistem. Operator hanya dapat memantau kamera melalui CCTV Viewer.
             </p>
         </div>
         <div class="relative z-10 shrink-0">
@@ -33,7 +33,6 @@
             <!-- Role Badge Banner (Top edge) -->
             <div class="absolute top-0 right-0 left-0 h-1.5 bg-gradient-to-r 
                 {% if user.role == 'admin' %}from-orange-500 to-red-500
-                {% elif user.role == 'mobile_viewer' %}from-purple-500 to-indigo-500
                 {% else %}from-blue-500 to-cyan-500{% endif %}"></div>
             
             <div class="flex items-start gap-4 mb-5 mt-2">
@@ -41,7 +40,6 @@
                 <div class="relative shrink-0">
                     <div class="w-14 h-14 rounded-2xl bg-gradient-to-br 
                         {% if user.role == 'admin' %}from-orange-500 to-red-600 shadow-orange-500/25
-                        {% elif user.role == 'mobile_viewer' %}from-purple-500 to-indigo-700 shadow-purple-500/25
                         {% else %}from-blue-600 to-cyan-700 shadow-blue-500/25{% endif %} 
                         text-white flex items-center justify-center text-2xl font-black shadow-lg border border-white/10 font-mono">
                         {{ user.username[0] | upper }}
@@ -56,13 +54,9 @@
                             <div class="bg-orange-500/10 text-orange-400 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 border border-orange-500/20">
                                 <i data-lucide="crown" class="w-3.5 h-3.5"></i> Administrator (Full)
                             </div>
-                        {% elif user.role == 'mobile_viewer' %}
-                            <div class="bg-purple-500/10 text-purple-400 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 border border-purple-500/20">
-                                <i data-lucide="smartphone" class="w-3.5 h-3.5"></i> View Only Mobile
-                            </div>
                         {% else %}
                             <div class="bg-blue-500/10 text-blue-400 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 border border-blue-500/20">
-                                <i data-lucide="monitor" class="w-3.5 h-3.5"></i> Operator Desktop
+                                <i data-lucide="monitor" class="w-3.5 h-3.5"></i> Operator
                             </div>
                         {% endif %}
                     </div>
@@ -75,21 +69,31 @@
                     <span class="flex items-center gap-1.5"><i data-lucide="id-card" class="w-3.5 h-3.5"></i> Account ID</span>
                     <span class="text-slate-200 font-mono font-bold">USR-00{{ user.id }}</span>
                 </div>
-                <div class="flex justify-between items-center text-slate-400">
+                <div class="flex justify-between items-center text-slate-400 mb-2">
                     <span class="flex items-center gap-1.5"><i data-lucide="layout" class="w-3.5 h-3.5"></i> Tampilan Utama</span>
                     <span class="text-slate-200 font-bold">
-                        {% if user.role in ['mobile_admin', 'mobile_viewer'] %}
-                            <span class="text-emerald-400 flex items-center gap-1"><i data-lucide="smartphone" class="w-3 h-3"></i> Murni Mobile</span>
-                        {% else %}
-                            <span class="text-blue-400 flex items-center gap-1"><i data-lucide="monitor" class="w-3 h-3"></i> Web / Desktop</span>
-                        {% endif %}
+                        <span class="text-blue-400 flex items-center gap-1"><i data-lucide="monitor" class="w-3 h-3"></i> {{ 'Dashboard' if user.role == 'admin' else 'CCTV Viewer' }}</span>
                     </span>
+                </div>
+                <div class="flex justify-between items-start gap-3 text-slate-400 pt-2 border-t border-slate-800/80">
+                    <span class="flex items-center gap-1.5 shrink-0"><i data-lucide="map-pin" class="w-3.5 h-3.5"></i> Akses Site</span>
+                    <div class="flex flex-wrap justify-end gap-1">
+                        {% if user.role == 'admin' %}
+                            <span class="px-2 py-0.5 rounded-md bg-orange-500/10 border border-orange-500/20 text-orange-300 font-bold text-[10px]">Semua Site (Full)</span>
+                        {% elif user.allowed_groups %}
+                            {% for g in user.allowed_groups %}
+                                <span class="px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 font-bold text-[10px]">{{ g.name }}</span>
+                            {% endfor %}
+                        {% else %}
+                            <span class="px-2 py-0.5 rounded-md bg-rose-500/10 border border-rose-500/20 text-rose-300 font-bold text-[10px]">Belum ada site</span>
+                        {% endif %}
+                    </div>
                 </div>
             </div>
 
             <!-- Action Buttons -->
             <div class="flex items-center gap-3 pt-1">
-                <button @click="openEdit('{{ user.id }}', '{{ user.username }}', '{{ user.role }}')" class="flex-1 bg-slate-900 hover:bg-slate-800 text-slate-200 hover:text-white py-2.5 rounded-xl font-bold transition flex items-center justify-center gap-2 border border-slate-700/80 text-xs cursor-pointer">
+                <button @click="openEdit('{{ user.id }}', '{{ user.username }}', '{{ user.role }}', [{% for g in user.allowed_groups %}{{ g.id }}{% if not loop.last %},{% endif %}{% endfor %}])" class="flex-1 bg-slate-900 hover:bg-slate-800 text-slate-200 hover:text-white py-2.5 rounded-xl font-bold transition flex items-center justify-center gap-2 border border-slate-700/80 text-xs cursor-pointer">
                     <i data-lucide="edit-3" class="w-3.5 h-3.5 text-laravel-400"></i> Edit Profile
                 </button>
                 <form action="/api/user/delete/{{ user.id }}" method="POST" class="inline m-0" onsubmit="return confirm('Apakah Anda yakin ingin menghapus akun user ini?');">
@@ -116,7 +120,7 @@
              x-transition:leave="transition ease-in duration-200"
              x-transition:leave-start="opacity-100 translate-y-0 scale-100"
              x-transition:leave-end="opacity-0 translate-y-8 scale-95"
-             class="relative bg-[#0F1420] w-full max-w-md p-6 sm:p-8 rounded-3xl shadow-2xl border border-slate-700/80 z-10 text-white">
+             class="relative bg-[#0F1420] w-full max-w-md max-h-[90vh] overflow-y-auto p-6 sm:p-8 rounded-3xl shadow-2xl border border-slate-700/80 z-10 text-white">
             
             <div class="absolute -top-10 left-1/2 -translate-x-1/2 w-20 h-20 bg-gradient-to-br from-laravel-500 to-rose-600 rounded-full flex items-center justify-center text-3xl text-white shadow-xl border-4 border-[#0F1420]">
                 <i data-lucide="user-plus" class="w-8 h-8" x-show="!editMode"></i>
@@ -125,7 +129,7 @@
 
             <div class="text-center mt-7 mb-6">
                 <h3 class="text-xl font-extrabold text-white" x-text="editMode ? 'Update Account' : 'New User Account'"></h3>
-                <p class="text-slate-400 text-xs mt-1" x-text="editMode ? 'Perbarui username, password, atau hak akses akun ' + currentUser.username : 'Buat akun operator atau administrator baru untuk web & mobile.'"></p>
+                <p class="text-slate-400 text-xs mt-1" x-text="editMode ? 'Perbarui username, password, atau hak akses akun ' + currentUser.username : 'Buat akun operator atau administrator baru.'"></p>
             </div>
             
             <form :action="editMode ? '/api/user/edit/' + currentUser.id : '/users'" method="POST" class="space-y-4">
@@ -152,26 +156,59 @@
                     <p x-show="editMode" class="text-[11px] text-slate-500 ml-1">Biarkan kosong jika tidak ingin mengganti password.</p>
                 </div>
 
-                <!-- PRIVILEGE LEVEL: 3 ROLES (DESKTOP & VIEW ONLY MOBILE) -->
+                <!-- Hak akses -->
                 <div class="space-y-1.5">
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 ml-1">Privilege Level / Role</label>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 ml-1">Peran</label>
                     <div class="relative">
                         <i data-lucide="shield" class="w-4 h-4 absolute left-4 top-3.5 text-slate-400 pointer-events-none"></i>
-                        <select name="role" :value="currentUser.role" 
+                        <select name="role" x-model="currentUser.role"
                                 class="w-full pl-11 pr-10 py-3 bg-slate-900 border border-slate-700/80 rounded-xl appearance-none focus:outline-none focus:border-laravel-500 focus:ring-1 focus:ring-laravel-500 text-slate-100 font-bold transition cursor-pointer text-sm">
-                            <optgroup label="🖥️ Tampilan Desktop / Web" class="bg-slate-950 text-slate-300 font-bold">
-                                <option value="admin" class="bg-slate-900 text-orange-400">👑 Administrator (Akses Penuh Web & Desktop)</option>
-                                <option value="user" class="bg-slate-900 text-blue-400">👁️ Operator Desktop (View Only Monitoring)</option>
-                            </optgroup>
-                            <optgroup label="📱 Tampilan Khusus Mobile (Android & iPhone)" class="bg-slate-950 text-slate-300 font-bold">
-                                <option value="mobile_viewer" class="bg-slate-900 text-purple-400">📱 View Only Versi Mobile (Monitoring Khusus HP)</option>
-                            </optgroup>
+                            <option value="user">Operator (hanya memantau)</option>
+                            <option value="admin">Administrator (akses penuh)</option>
                         </select>
                         <i data-lucide="chevron-down" class="w-4 h-4 absolute right-4 top-3.5 text-slate-400 pointer-events-none"></i>
                     </div>
                     <p class="text-[11px] text-slate-400 ml-1">
-                        Role "View Only Versi Mobile" akan otomatis membuka antarmuka murni mobile dengan layout bergaya Imou Mobile App.
+                        Operator tidak dapat mengubah pengaturan kamera atau pengguna.
                     </p>
+                </div>
+
+                <!-- Akses Site / Grup Kamera -->
+                <div class="space-y-2 pt-1">
+                    <div class="flex items-center justify-between ml-1">
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-400">Akses Site / Grup Kamera</label>
+                        <div x-show="currentUser.role !== 'admin'" class="flex items-center gap-2">
+                            <button type="button" @click="selectAllGroups()" class="text-[11px] font-bold text-laravel-400 hover:text-laravel-300 transition cursor-pointer">Pilih Semua</button>
+                            <span class="text-slate-600 text-[11px]">·</span>
+                            <button type="button" @click="clearAllGroups()" class="text-[11px] font-bold text-slate-400 hover:text-slate-200 transition cursor-pointer">Kosongkan</button>
+                        </div>
+                    </div>
+
+                    <div x-show="currentUser.role === 'admin'" class="p-3 rounded-xl bg-orange-500/10 border border-orange-500/20 text-xs text-orange-300 flex items-center gap-2">
+                        <i data-lucide="crown" class="w-4 h-4 shrink-0"></i>
+                        <span>Administrator otomatis memiliki akses ke semua site.</span>
+                    </div>
+
+                    <div x-show="currentUser.role !== 'admin'" class="bg-slate-900/80 border border-slate-700/80 rounded-xl p-2.5 max-h-48 overflow-y-auto space-y-1.5">
+                        {% if groups %}
+                            {% for group in groups %}
+                            <label class="flex items-start gap-2.5 p-2 rounded-lg hover:bg-slate-800/80 transition cursor-pointer">
+                                <input type="checkbox" name="allowed_groups" value="{{ group.id }}"
+                                       :checked="currentUser.allowed_groups.includes({{ group.id }})"
+                                       @change="toggleGroup({{ group.id }}, $event.target.checked)"
+                                       class="mt-0.5 w-4 h-4 rounded border-slate-600 bg-slate-800 text-laravel-500 focus:ring-laravel-500 focus:ring-offset-0 shrink-0 cursor-pointer">
+                                <div class="min-w-0 flex-1">
+                                    <div class="text-xs font-bold text-slate-100 truncate">{{ group.name }}</div>
+                                    {% if group.description %}
+                                    <div class="text-[11px] text-slate-400 truncate">{{ group.description }}</div>
+                                    {% endif %}
+                                </div>
+                            </label>
+                            {% endfor %}
+                        {% else %}
+                            <p class="text-xs text-slate-400 text-center py-3">Belum ada site / grup kamera terdaftar.</p>
+                        {% endif %}
+                    </div>
                 </div>
 
                 <div class="pt-4 flex gap-3">
@@ -193,20 +230,43 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('userManager', () => ({
         showModal: false,
         editMode: false,
-        currentUser: {},
+        currentUser: { id: '', username: '', role: 'user', allowed_groups: [] },
+        allGroupIds: [{% for g in groups %}{{ g.id }}{% if not loop.last %},{% endif %}{% endfor %}],
         
         openAdd() {
             this.editMode = false;
-            this.currentUser = { role: 'mobile_viewer' };
+            this.currentUser = { id: '', username: '', role: 'user', allowed_groups: [] };
             this.showModal = true;
             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
         },
         
-        openEdit(id, username, role) {
+        openEdit(id, username, role, allowedGroups = []) {
             this.editMode = true;
-            this.currentUser = { id, username, role };
+            this.currentUser = {
+                id,
+                username,
+                role,
+                allowed_groups: Array.isArray(allowedGroups) ? allowedGroups.slice() : []
+            };
             this.showModal = true;
             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+        },
+
+        toggleGroup(gid, checked) {
+            const list = Array.isArray(this.currentUser.allowed_groups) ? this.currentUser.allowed_groups : [];
+            if (checked) {
+                if (!list.includes(gid)) this.currentUser.allowed_groups = [...list, gid];
+            } else {
+                this.currentUser.allowed_groups = list.filter(id => id !== gid);
+            }
+        },
+
+        selectAllGroups() {
+            this.currentUser.allowed_groups = [...this.allGroupIds];
+        },
+
+        clearAllGroups() {
+            this.currentUser.allowed_groups = [];
         }
     }))
 })

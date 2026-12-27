@@ -59,6 +59,10 @@ class Camera(db.Model):
     serial_number = db.Column(db.String(100), nullable=True)
     cloud_brand = db.Column(db.String(50), nullable=True) # 'ezviz', 'imou', 'dahua', 'hikvision', 'tuya', 'p2p'
     is_cloud = db.Column(db.Boolean, default=False)
+    device_model = db.Column(db.String(120), nullable=True)
+    storage_type = db.Column(db.String(40), nullable=True)
+    storage_capacity = db.Column(db.String(40), nullable=True)
+    storage_recording = db.Column(db.Boolean, default=False)
 
 class IncidentLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)

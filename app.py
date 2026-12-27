@@ -25,8 +25,26 @@ def migrate_viewer_roles():
     db.session.commit()
 
 
+def migrate_camera_specs():
+    from sqlalchemy import text
+    alters = [
+        "ALTER TABLE camera ADD COLUMN device_model VARCHAR(120)",
+        "ALTER TABLE camera ADD COLUMN storage_type VARCHAR(40)",
+        "ALTER TABLE camera ADD COLUMN storage_capacity VARCHAR(40)",
+        "ALTER TABLE camera ADD COLUMN storage_recording BOOLEAN DEFAULT 0",
+    ]
+    with db.engine.connect() as conn:
+        for sql in alters:
+            try:
+                conn.execute(text(sql))
+                conn.commit()
+            except Exception:
+                conn.rollback()
+
+
 with app.app_context():
     db.create_all()
+    migrate_camera_specs()
     migrate_viewer_roles()
 
 @app.cli.command('init-admin')
@@ -315,7 +333,11 @@ def add_camera():
         serial_number=serial_number,
         cloud_brand=cloud_brand or None,
         group_id=data.get('group_id') or None,
-        is_recording='is_recording' in request.form
+        is_recording='is_recording' in request.form,
+        device_model=data.get('device_model', '').strip() or None,
+        storage_type=data.get('storage_type', '').strip() or None,
+        storage_capacity=data.get('storage_capacity', '').strip() or None,
+        storage_recording='storage_recording' in request.form
     )
     db.session.add(cam)
     db.session.commit()
@@ -353,6 +375,10 @@ def edit_camera(id):
 
     cam.group_id = request.form.get('group_id') or None
     cam.is_recording = 'is_recording' in request.form
+    cam.device_model = request.form.get('device_model', '').strip() or None
+    cam.storage_type = request.form.get('storage_type', '').strip() or None
+    cam.storage_capacity = request.form.get('storage_capacity', '').strip() or None
+    cam.storage_recording = 'storage_recording' in request.form
     db.session.commit()
     health.forget(cam.id)
     relay.forget(cam.id)
@@ -462,7 +488,11 @@ def adopt_camera():
         onvif_pass=code,
         is_ptz_enabled=True,
         is_recording=is_recording,
-        group_id=group_id
+        group_id=group_id,
+        device_model=request.form.get('device_model', '').strip() or None,
+        storage_type=request.form.get('storage_type', '').strip() or 'MicroSD / MMC',
+        storage_capacity=request.form.get('storage_capacity', '').strip() or None,
+        storage_recording='storage_recording' in request.form
     )
     db.session.add(cam)
     db.session.commit()
@@ -492,6 +522,10 @@ def adopt_nvr():
         channel_count = 4
     group_id = request.form.get('group_id') or None
     is_recording = 'is_recording' in request.form
+    device_model = request.form.get('device_model', '').strip() or None
+    storage_type = request.form.get('storage_type', '').strip() or 'Harddisk (HDD)'
+    storage_capacity = request.form.get('storage_capacity', '').strip() or None
+    storage_recording = 'storage_recording' in request.form
 
     first_cam_id = None
     for ch in range(1, channel_count + 1):
@@ -524,7 +558,11 @@ def adopt_nvr():
             onvif_pass=code,
             is_ptz_enabled=False,
             is_recording=is_recording,
-            group_id=group_id
+            group_id=group_id,
+            device_model=device_model,
+            storage_type=storage_type,
+            storage_capacity=storage_capacity,
+            storage_recording=storage_recording
         )
         db.session.add(cam)
         db.session.flush()

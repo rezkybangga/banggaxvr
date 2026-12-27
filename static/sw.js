@@ -1,5 +1,5 @@
 // BanggaXVR Progressive Web App Service Worker
-const CACHE_NAME = 'banggaxvr-cache-v1';
+const CACHE_NAME = 'banggaxvr-cache-v2';
 
 const STATIC_ASSETS = [
     '/manifest.json',
@@ -13,11 +13,15 @@ const STATIC_ASSETS = [
     'https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,300..900;1,300..900&family=JetBrains+Mono:wght@400;500;600;700&display=swap'
 ];
 
-// URLs that should NEVER be cached (live streams, real-time status, snapshots, PTZ)
+// URLs that should NEVER be cached (live streams, real-time status, snapshots, PTZ, WebRTC)
 const BYPASS_CACHE_PATTERNS = [
     '/video_feed',
     '/api/camera_snapshot',
     '/api/camera_statuses',
+    '/api/viewer/frames',
+    '/api/rtc',
+    '/api/resource-nuvra',
+    '/api/camera/',
     '/control_ptz',
     '/storage/videos'
 ];

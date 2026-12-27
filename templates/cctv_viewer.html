@@ -2,7 +2,74 @@
 {% block header %}CCTV Viewer{% endblock %}
 {% block content %}
 {% set layouts = [1, 2, 4, 6, 7, 9, 10, 13, 16, 25] %}
-<div class="monitor" x-data="banggaXvrMonitor()" @click="closePopups()" @keydown.escape.window="showGridMenu = false; if (innerWidth < 768) sidebarOpen = false">
+<style>
+/* Mobile Responsive, PWA Safe-Area, and Landscape Fullscreen Support (Android & iPhone) */
+.monitor { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.tile.pseudo-fullscreen {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    z-index: 9999 !important;
+    background: #000 !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+    margin: 0 !important;
+}
+.tile.pseudo-fullscreen.landscape-rotated {
+    width: 100dvh !important;
+    height: 100vw !important;
+    top: 50% !important;
+    left: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
+    transform: translate(-50%, -50%) rotate(90deg) !important;
+    transform-origin: center center !important;
+}
+.tile.pseudo-fullscreen .stream,
+.tile.pseudo-fullscreen .stream video,
+.tile.pseudo-fullscreen .stream img {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: contain !important;
+    background: #000 !important;
+}
+.tile.pseudo-fullscreen .stream-head {
+    opacity: 1 !important;
+    padding-top: max(10px, env(safe-area-inset-top, 0px));
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+}
+@media (max-width: 767px) {
+    .viewer-head {
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 8px 10px;
+    }
+    .viewer-head h1 { font-size: 15px; }
+    .viewer-head .occupancy,
+    .viewer-head .wide,
+    .viewer-head .server-meter { display: none !important; }
+    .controls {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        gap: 6px;
+        padding: 8px 10px max(8px, env(safe-area-inset-bottom, 0px));
+    }
+    .controls button, .controls a { min-width: 38px; min-height: 38px; flex-shrink: 0; }
+    .video-wall[data-size="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) and (orientation: portrait) {
+    .video-wall[data-size="2"],
+    .video-wall[data-size="4"] { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+    .viewer-head { padding: 4px 10px; min-height: 40px; }
+    .controls { padding: 4px 10px; min-height: 40px; }
+    .video-wall[data-size="1"] { height: calc(100dvh - 82px); }
+}
+</style>
+<div class="monitor" x-data="banggaXvrMonitor()" @click="closePopups()" @keydown.escape.window="showGridMenu = false; exitPseudoFullscreen(); if (innerWidth < 768) sidebarOpen = false">
     <button x-cloak x-show="sidebarOpen" class="drawer-mask" @click="sidebarOpen = false" aria-label="Tutup daftar kamera"></button>
     <aside class="devices" id="camera-panel" x-show="sidebarOpen" x-cloak>
         <div class="brand-row">
@@ -115,7 +182,7 @@
         </div>
         <div class="video-wall" :data-size="gridSize" x-cloak>
             <template x-for="(slot, index) in slots" :key="index">
-                <div class="tile" :class="{chosen: selectedSlot === index}" @click="selectSlot(index)"
+                <div class="tile" :class="{chosen: selectedSlot === index, 'pseudo-fullscreen': pseudoFullscreenSlot === index, 'landscape-rotated': pseudoFullscreenSlot === index && forceLandscape}" @click="selectSlot(index)"
                      tabindex="0" @keydown.enter.self="selectSlot(index)" :aria-label="'Slot ' + (index + 1)">
                     <button class="empty-slot" x-show="!slot" @click="sidebarOpen = true" title="Pilih kamera untuk slot ini">
                         <span class="channel" x-text="String(index + 1).padStart(2,'0')"></span>
@@ -133,7 +200,8 @@
                             <div class="stream-head" @dblclick.stop>
                                 <strong x-text="slot.name"></strong>
                                 <small x-show="isPlaying" x-text="rtcLive[slot.id] ? 'RTC ' + rtcLive[slot.id].toUpperCase() : wallFrames[slot.id] ? 'JPEG' : ''"></small>
-                                <button @click.stop="toggleSlotFullscreen(index)" title="Layar penuh"><i data-lucide="maximize"></i></button>
+                                <button x-show="pseudoFullscreenSlot === index" @click.stop="toggleLandscapeRotate()" title="Putar Landscape / Portrait"><i data-lucide="rotate-cw"></i></button>
+                                <button @click.stop="toggleSlotFullscreen(index)" :title="pseudoFullscreenSlot === index ? 'Keluar layar penuh' : 'Layar penuh & Landscape'"><i :data-lucide="pseudoFullscreenSlot === index ? 'minimize' : 'maximize'"></i></button>
                                 <button @click.stop="closeSlot(index)" title="Tutup slot"><i data-lucide="x"></i></button>
                             </div>
                             <span class="tile-health" x-show="isPlaying" :class="healthTone(slot.id)" :title="healthText(slot.id)" x-text="healthText(slot.id)"></span>
@@ -218,6 +286,8 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('banggaXvrMonitor', () => ({
         sidebarOpen: window.innerWidth >= 768,
         zoomSlot: null,
+        pseudoFullscreenSlot: null,
+        forceLandscape: false,
         originalRatio: false,
         gridSize: 4,
         slots: Array(4).fill(null),
@@ -293,6 +363,12 @@ document.addEventListener('alpine:init', () => {
                 this.showIosInstallHint = false;
             });
 
+            document.addEventListener('fullscreenchange', () => {
+                if (!document.fullscreenElement) {
+                    try { screen.orientation?.unlock?.(); } catch (e) {}
+                }
+            });
+
             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
         },
 
@@ -332,8 +408,9 @@ document.addEventListener('alpine:init', () => {
             let ids = [...new Set(this.slots.filter(Boolean).map(c => c.id))];
             if (transport) {
                 const full = document.fullscreenElement?.querySelector?.(':scope > .stream video');
-                const focused = full ? Number(full.dataset.rtc) : this.slots[this.zoomSlot]?.id;
-                if (full && focused) ids = [focused];
+                const pseudoCamId = this.pseudoFullscreenSlot !== null ? this.slots[this.pseudoFullscreenSlot]?.id : null;
+                const focused = full ? Number(full.dataset.rtc) : (pseudoCamId || this.slots[this.zoomSlot]?.id);
+                if ((full || pseudoCamId) && focused) ids = [focused];
                 const active = this.isPlaying && !document.hidden ? ids : [];
                 const result = transport.sync(active, focused || (ids.length === 1 ? ids[0] : null),
                                               [...this.$root.querySelectorAll('video[data-rtc]')]);
@@ -583,6 +660,7 @@ document.addEventListener('alpine:init', () => {
             this.groupPage = null;
             this.slots[index] = null;
             if (this.zoomSlot === index) this.zoomSlot = null;
+            if (this.pseudoFullscreenSlot === index) this.exitPseudoFullscreen();
         },
 
         setGrid(size) {
@@ -607,22 +685,89 @@ document.addEventListener('alpine:init', () => {
             this.zoomSlot = this.zoomSlot === this.selectedSlot ? null : this.selectedSlot;
         },
 
-        toggleSlotFullscreen(index) {
+        exitPseudoFullscreen() {
+            this.pseudoFullscreenSlot = null;
+            this.forceLandscape = false;
+            try { screen.orientation?.unlock?.(); } catch (e) {}
+            this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+        },
+
+        toggleLandscapeRotate() {
+            this.forceLandscape = !this.forceLandscape;
+        },
+
+        async toggleSlotFullscreen(index) {
             const els = document.querySelectorAll('.video-wall > .tile');
-            if (els[index]) {
-                if (!document.fullscreenElement) {
-                    els[index].requestFullscreen().catch(err => alert(err.message));
-                } else {
-                    document.exitFullscreen();
+            const target = els[index];
+            if (!target) return;
+
+            if (this.pseudoFullscreenSlot === index) {
+                this.exitPseudoFullscreen();
+                return;
+            }
+
+            const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+            if (fsEl) {
+                try {
+                    if (document.exitFullscreen) await document.exitFullscreen();
+                    else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
+                } catch (e) {}
+                try { screen.orientation?.unlock?.(); } catch (e) {}
+                return;
+            }
+
+            const isMobile = window.innerWidth < 1024 || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+            const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+            const reqFs = target.requestFullscreen || target.webkitRequestFullscreen;
+
+            // On iPhone Safari, container requestFullscreen is unsupported -> use responsive landscape pseudo-fullscreen
+            if (isIos || !reqFs) {
+                this.pseudoFullscreenSlot = index;
+                this.forceLandscape = window.innerHeight > window.innerWidth;
+                this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+                return;
+            }
+
+            try {
+                await reqFs.call(target);
+                if (isMobile && screen.orientation?.lock) {
+                    screen.orientation.lock('landscape').catch(() => {});
                 }
+            } catch (err) {
+                // Fallback to CSS landscape pseudo-fullscreen if native fullscreen is blocked
+                this.pseudoFullscreenSlot = index;
+                this.forceLandscape = window.innerHeight > window.innerWidth;
+                this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
             }
         },
 
-        toggleAppFullscreen() {
-            if (!document.fullscreenElement) {
-                document.documentElement.requestFullscreen().catch(err => alert(err.message));
+        async toggleAppFullscreen() {
+            const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+            if (!fsEl) {
+                const docEl = document.documentElement;
+                const reqFs = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+                if (reqFs) {
+                    try {
+                        await reqFs.call(docEl);
+                        if (window.innerWidth < 1024 && screen.orientation?.lock) {
+                            screen.orientation.lock('landscape').catch(() => {});
+                        }
+                    } catch (e) {
+                        if (this.slots[this.selectedSlot]) {
+                            this.pseudoFullscreenSlot = this.selectedSlot;
+                            this.forceLandscape = window.innerHeight > window.innerWidth;
+                        }
+                    }
+                } else if (this.slots[this.selectedSlot]) {
+                    this.pseudoFullscreenSlot = this.selectedSlot;
+                    this.forceLandscape = window.innerHeight > window.innerWidth;
+                }
             } else {
-                document.exitFullscreen();
+                try {
+                    if (document.exitFullscreen) await document.exitFullscreen();
+                    else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
+                } catch (e) {}
+                try { screen.orientation?.unlock?.(); } catch (e) {}
             }
         },
 
